@@ -136,9 +136,10 @@ float measureHz(FCPEPitchDetector &fcpe, const std::vector<float> &audio, int sa
     return voicedMedianHz(f0);
 }
 
-// How many inference runs a vocoder's always-on session log records. Each
-// vocoder logs one "infer [N frames]" line per inference and flushes it,
-// so counting the lines added across a render tells which engine actually
+// How many inference runs a vocoder's session log records. SiFi-GAN
+// logs one "infer [N frames]" line per inference and flushes it; the
+// NSF vocoder logs its lines under its trace switch (enabled in main).
+// Counting the lines added across a render tells which engine actually
 // ran - the same evidence the 0.6.0 field diagnosis was made from.
 int countInferLines(const juce::String &logFileName, const juce::String &marker)
 {
@@ -161,8 +162,12 @@ int countInferLines(const juce::String &logFileName, const juce::String &marker)
 
 int nsfInferCount()
 {
-    return countInferLines("vocoder_" + AppLogger::getSessionId() + ".txt",
-                           "Vocoder infer [");
+    // The NSF vocoder writes its infer lines only under its trace switch
+    // (PITCHNET_VOCODER_TRACE, enabled in main below), and long inputs
+    // use the chunked line, so both spellings count.
+    const auto fileName = "vocoder_" + AppLogger::getSessionId() + ".txt";
+    return countInferLines(fileName, "Vocoder infer [") +
+           countInferLines(fileName, "Vocoder chunked infer [");
 }
 
 int siFiInferCount()
@@ -260,6 +265,16 @@ bool runSynthRender(IncrementalSynthesizer &synth)
 int main(int argc, char **argv)
 {
     juce::ScopedJuceInitialiser_GUI gui;
+
+    // The NSF vocoder's per-inference log lines - the dispatch evidence
+    // the stages below count - are written only under its trace switch;
+    // turn it on before any vocoder exists (the switch is read once, on
+    // first use).
+#if JUCE_WINDOWS
+    _putenv_s("PITCHNET_VOCODER_TRACE", "1");
+#else
+    setenv("PITCHNET_VOCODER_TRACE", "1", 1);
+#endif
 
     CHECK(argc >= 2); // the models folder
     const juce::File models(juce::String::fromUTF8(argv[1]));
