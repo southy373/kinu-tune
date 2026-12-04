@@ -28,12 +28,13 @@ trademarks of Steinberg Media Technologies GmbH. VST is a registered trademark
 of Steinberg Media Technologies GmbH. Melodyne and ARA are trademarks of
 Celemony Software GmbH. Logic Pro and Audio Units are trademarks of Apple Inc.
 
-Kinu Tune speech-build binary releases include the FCPE model and its tables
-only. They do NOT include rmvpe.onnx (see "RMVPE model assets"), and they do
-NOT include the GAME or PC-NSF-HiFiGAN model files, which are licensed under CC
-BY-NC-SA 4.0 (NonCommercial). The notices for those two models below are kept
-for the source tree and for builds that define KINU_ENABLE_GAME or
-KINU_ENABLE_AI_RESYNTHESIS and supply the models themselves.
+FlexaTune binary releases include the FCPE model and its tables, the
+PC-NSF-HiFiGAN vocoder model and the GAME note-segmentation models.
+The two OpenVPI model families are licensed under CC BY-NC-SA 4.0
+(NonCommercial); their notices are below, and the licence text, the
+notices and the OpenVPI Team's published statement of what the licence
+covers are in the licenses/ folder and are installed alongside the
+models. They do NOT include rmvpe.onnx (see "RMVPE model assets").
 
 License texts referenced below are in the licenses/ folder of the source
 repository and of every binary release.
@@ -395,7 +396,7 @@ Dataset, public domain) using the SiFi-GAN architecture
 Reo Yoneyama). The weights are the project's own training output; the
 ONNX conversion is the project's own work. The model file and
 its feature-statistics sidecar (sifigan_kokoro_stats.json) are placed
-in the models folder by the installer, like the BigVGAN model.
+in the models folder by the installer, like the other bundled models.
 
 Bundled fonts and machine-learning model files retain their respective
 upstream licenses and attribution requirements. Their licenses must be

@@ -1,0 +1,38 @@
+--- OpenVPI GAME ---
+
+MODEL: GAME (note segmentation)
+RELEASE: v1.0.3, "small" ONNX models (GAME-1.0.3-small-onnx.zip):
+encoder.onnx, segmenter.onnx, estimator.onnx, bd2dur.onnx, dur2bd.onnx,
+config.json
+
+
+NOTICE:
+
+The GAME model weights, including the model weights in the models/GAME
+folder, are provided by the OpenVPI Team (https://github.com/openvpi/),
+under the Attribution-NonCommercial-ShareAlike 4.0 International
+(https://creativecommons.org/licenses/by-nc-sa/4.0/) license, as stated
+in the GAME v1.0.0 release notes:
+https://github.com/openvpi/GAME/releases/tag/v1.0.0
+
+This distribution carries, unchanged, the "small" ONNX models attached
+to the v1.0.3 release:
+https://github.com/openvpi/GAME/releases/tag/v1.0.3
+
+The GAME README also asks that nobody use it to generate someone's
+singing or speech without that person's consent.
+
+The GAME source repository is licensed under the MIT License; only the
+model weights are under CC BY-NC-SA 4.0.
+
+Redistribution of these weights follows the terms the OpenVPI Team
+states for its model weights: do not sell them or charge fees for
+redistributing them, include a copy of the CC BY-NC-SA 4.0 license (or
+a link referring to it), and include a notice that the models are
+provided by the OpenVPI Team (see PC-NSF-HiFiGAN-NOTICE.txt in this
+folder for the team's own statement of those terms).
+
+Official pages:
+- GAME: https://github.com/openvpi/GAME
+- OpenVPI vocoders (the same team's statement of how the license
+  applies to its model weights): https://openvpi.github.io/vocoders/

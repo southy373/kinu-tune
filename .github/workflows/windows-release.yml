@@ -99,6 +99,17 @@ jobs:
           # Resources/models/GAME by the Configure step above; the
           # plug-in looks for the GAME folder inside the models folder.
           Copy-Item -Recurse "Resources/models/GAME" "$name/models/"
+          # The OpenVPI licence documents travel WITH the models (batch
+          # 7): the CC BY-NC-SA 4.0 licence text, the two model notices,
+          # and the evidence PDF recording the OpenVPI Team's published
+          # position on what the licence covers. The same files also
+          # ride the licenses/ copy below into {app}\licenses; the
+          # installer copies the whole models folder, so these land next
+          # to the weights they license.
+          foreach ($doc in "CC-BY-NC-SA-4.0.txt", "PC-NSF-HiFiGAN-NOTICE.txt",
+                            "GAME-NOTICE.txt", "openvpi-license-evidence-2026-12-04.pdf") {
+            Copy-Item "licenses/$doc" "$name/models/"
+          }
           Copy-Item LICENSE, THIRD_PARTY_NOTICES.txt, MODIFICATIONS.md "$name/"
           Copy-Item licenses/* "$name/licenses/"
           Copy-Item packaging/INSTALL-Windows.txt "$name/INSTALL.txt"

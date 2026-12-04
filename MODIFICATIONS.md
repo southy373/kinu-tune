@@ -15,6 +15,39 @@ The full history of the changes is in the git log of this repository.
 
 ## Summary of changes
 
+### Batch 7 (PC-NSF-HiFiGAN and GAME restored; Classic and BigVGAN routes removed)
+
+- **PC-NSF-HiFiGAN is the default resynthesis engine again.** The
+  weights file (`pc_nsf_hifigan.onnx`, DiffSinger Community Vocoder,
+  CC BY-NC-SA 4.0) is committed to `Resources/models/` and packaged
+  like the other models; the NSF vocoder path, which the earlier
+  batches had left in the tree behind the BigVGAN route, is the
+  primary dispatch again in both the controller and the synthesizer.
+- **GAME note segmentation restored.** The GAME v1.0.3 "small" ONNX
+  models are fetched at configure time (SHA-256 pinned in
+  `cmake/DependencyHashes.cmake`), packaged next to the vocoder model
+  and used for note segmentation as upstream does. The fork's
+  rule-based segmentation and its silent fallback are gone: when the
+  GAME models cannot load, segmentation reports the failure (log and
+  the existing "GAME models are not installed" dialog) and produces no
+  notes.
+- **Classic (PSOLA) and PSOLA+BigVGAN routes removed.** The engine
+  list is [PC-NSF-HiFiGAN, SiFi-GAN]; the BigVGAN vocoder, its mel
+  front-end and its conversion tool are deleted, as are the Classic
+  radio and the pitch-shift radio group. A saved "PSOLA" preference
+  lands on PC-NSF-HiFiGAN. The DSP pitch-shift stage remains in the
+  synthesizer, unreachable from the UI, pending a later cleanup batch;
+  formant shift (post-render) is unchanged. A selected engine whose
+  model cannot load now fails its renders with the reason shown -
+  the 0.6.1 SiFi-GAN hard-fail extended to PC-NSF-HiFiGAN - and an
+  unavailable support level disables the engine radios without moving
+  the selection.
+- **Licence documents bundled with the models.** The installer places
+  the CC BY-NC-SA 4.0 licence text, the PC-NSF-HiFiGAN and GAME
+  notices and an evidence PDF of the OpenVPI Team's published licence
+  position (`licenses/openvpi-license-evidence-2026-12-04.pdf`) next
+  to the model files, in addition to the existing `licenses/` folder.
+
 ### Batch 4 (selectable pitch-shift engines, Clip-mode display fix, noct GPU variant, Keinoaza erasure)
 
 - **Selectable pitch-shift engines (the headline change).** The
