@@ -35,7 +35,6 @@ EditorController::EditorController(bool enableAudioDevice)
   rmvpePitchDetector = std::make_unique<RMVPEPitchDetector>();
   gameDetector = std::make_unique<GAMEDetector>();
   vocoder = std::make_unique<Vocoder>();
-  bigVganVocoder = std::make_unique<BigVGANVocoder>();
   siFiVocoder = std::make_unique<SiFiGANVocoder>();
   incrementalSynth = std::make_unique<IncrementalSynthesizer>();
   playbackController = std::make_unique<PlaybackController>();
@@ -47,7 +46,6 @@ EditorController::EditorController(bool enableAudioDevice)
   gameModelDir = PlatformPaths::getModelSubDir("GAME", "encoder.onnx");
 
   incrementalSynth->setVocoder(vocoder.get());
-  incrementalSynth->setBigVganVocoder(bigVganVocoder.get());
   incrementalSynth->setSiFiGanVocoder(siFiVocoder.get());
   incrementalSynth->setSynthesisEngine(getSynthesisEngineType());
   incrementalSynth->setPitchShiftEngine(getPitchShiftEngine());
@@ -112,9 +110,6 @@ void EditorController::requestShutdown()
     incrementalSynth->cancel();
   if (vocoder)
     vocoder->requestShutdown();
-
-  if (bigVganVocoder)
-    bigVganVocoder->requestShutdown();
 
   if (siFiVocoder)
     siFiVocoder->requestShutdown();
@@ -595,20 +590,6 @@ void EditorController::setHostAudioAsync(
         }); });
 }
 
-bool EditorController::ensureBigVganLoaded()
-{
-  if (!bigVganVocoder)
-    return false;
-  if (bigVganVocoder->isLoaded())
-    return true;
-
-  auto modelPath = PlatformPaths::getBigVganModelFile();
-  if (!modelPath.existsAsFile())
-    return false;
-  return bigVganVocoder->loadModel(
-      modelPath, PlatformPaths::getBigVganNoctModelFile());
-}
-
 bool EditorController::ensureSiFiGanLoaded()
 {
   if (!siFiVocoder)
@@ -708,7 +689,7 @@ void EditorController::resynthesizeIncrementalAsync(
     return;
   }
   if (getSynthesisEngineType() == SynthesisEngineType::Vocoder &&
-      !vocoder->isLoaded() && !ensureBigVganLoaded())
+      !vocoder->isLoaded())
   {
     if (onProgress)
       onProgress(TR("progress.loading_vocoder"));
@@ -716,6 +697,23 @@ void EditorController::resynthesizeIncrementalAsync(
     auto modelPath = PlatformPaths::getVocoderModelFile();
     if (!modelPath.exists() || !vocoder->loadModel(modelPath))
     {
+      // No silent fallback (user directive, 2026-11-15; extended to the
+      // NSF vocoder in batch 7, mirroring the SiFi-GAN gate above): a
+      // PC-NSF-HiFiGAN selection whose model cannot be loaded fails the
+      // render instead of rendering through another engine, with the
+      // reason stored where the UI shows it.
+      const std::string reason =
+          modelPath.exists()
+              ? "model failed to load: " +
+                    modelPath.getFullPathName().toStdString()
+              : "model file not found: " +
+                    modelPath.getFullPathName().toStdString();
+      synth->setLastSynthesisError(
+          "PC-NSF-HiFiGAN is selected but its model is not loaded: " +
+          reason);
+      LOG("resynthesize: PC-NSF-HiFiGAN selected but its model is not "
+          "loaded; the render fails instead of falling back to another "
+          "engine");
       if (onComplete)
         onComplete(false);
       return;
@@ -739,7 +737,6 @@ void EditorController::resynthesizeIncrementalAsync(
 
   synth->setProject(&project);
   synth->setVocoder(vocoder.get());
-  synth->setBigVganVocoder(bigVganVocoder.get());
   synth->setSiFiGanVocoder(siFiVocoder.get());
   synth->setSynthesisEngine(getSynthesisEngineType());
   pendingRerun.store(false);
@@ -993,17 +990,11 @@ void EditorController::analyzeAudio(
           LOG("Vocoder failed to reload after DirectML-to-CPU fallback");
       }
 
-      // Move the synthesis engine at the same moment. On the CPU provider a
-      // vocoder render costs orders of magnitude more than PSOLA, which runs
-      // no model and no FFT at all, so leaving the engine behind just makes
-      // the user's next edit the slow one. Only reached through the DirectML
-      // fallback, which exists on Windows alone - the Core ML path never gets
-      // here and keeps the vocoder.
-      if (getSynthesisEngineType() == SynthesisEngineType::Vocoder)
-      {
-        setSynthesisEngineType(SynthesisEngineType::Psola);
-        LOG("Synthesis engine switched to PSOLA for CPU inference");
-      }
+      // The synthesis engine is NOT moved at the same moment (batch 7):
+      // there is no cheaper engine to switch to, and silently changing
+      // the user's engine is exactly the substitution the no-fallback
+      // rule forbids. The vocoder was reloaded on the CPU above, so a
+      // PC-NSF-HiFiGAN selection keeps rendering - slowly - on the CPU.
 
       // GAME will run later in this analysis. Give it a fresh CPU session as
       // well, but keep the existing detector if the optional reload fails.
@@ -1123,58 +1114,38 @@ void EditorController::analyzeAudio(
   if (shuttingDown.load())
     return;
 
-  // The neural vocoder is optional: it is loaded only when AI Resynthesis
-  // is the selected engine. In the speech build that engine is BigVGAN when
-  // its model file is present; the NSF vocoder below stays as the fallback
-  // for builds that ship its model.
+  // The neural vocoder is loaded only when it is the selected engine.
+  // Its model ships with the installer (batch 7), so a missing file is
+  // an install problem: it aborts the analysis with the model named,
+  // rather than quietly analysing for another engine.
   if (getSynthesisEngineType() == SynthesisEngineType::Vocoder)
   {
     onProgress(0.375, TR("progress.loading_vocoder"));
 
-    auto bigVganModelPath = PlatformPaths::getBigVganModelFile();
-    if (bigVganModelPath.existsAsFile())
+    auto modelPath = PlatformPaths::getVocoderModelFile();
+
+    if (!modelPath.exists() && !vocoder->isLoaded())
     {
-      if (!ensureBigVganLoaded())
+      showMissingModelAndAbort(TR("error.vocoder_model_name"), modelPath);
+      return;
+    }
+
+    if (modelPath.exists() && !vocoder->isLoaded())
+    {
+      if (!vocoder->loadModel(modelPath))
       {
-        juce::MessageManager::callAsync([bigVganModelPath]()
+        juce::MessageManager::callAsync([modelPath]()
                                         { juce::AlertWindow::showMessageBoxAsync(
                                               juce::AlertWindow::WarningIcon, TR("error.inference_failed"),
                                               TR("error.vocoder_load_failed") + "\n" +
-                                                  bigVganModelPath.getFullPathName() + "\n\n" +
+                                                  modelPath.getFullPathName() + "\n\n" +
                                                   TR("error.check_model_install")); });
         return;
       }
     }
-    else
-    {
-      auto modelPath = PlatformPaths::getVocoderModelFile();
-
-      if (!modelPath.exists() && !vocoder->isLoaded())
-      {
-        showMissingModelAndAbort(TR("error.vocoder_model_name"), modelPath);
-        return;
-      }
-
-      if (modelPath.exists() && !vocoder->isLoaded())
-      {
-        if (vocoder->loadModel(modelPath))
-        {
-        }
-        else
-        {
-          juce::MessageManager::callAsync([modelPath]()
-                                          { juce::AlertWindow::showMessageBoxAsync(
-                                                juce::AlertWindow::WarningIcon, TR("error.inference_failed"),
-                                                TR("error.vocoder_load_failed") + "\n" +
-                                                    modelPath.getFullPathName() + "\n\n" +
-                                                    TR("error.check_model_install")); });
-          return;
-        }
-      }
-    }
   }
 
-  // SiFi-GAN is an optional route like BigVGAN, but unlike the Vocoder
+  // SiFi-GAN is an optional route, but unlike the Vocoder
   // engine above a missing model never aborts the analysis: analysis
   // does not depend on SiFi-GAN, and the failure surfaces at render
   // time instead (no silent fallback), so here it is only logged.

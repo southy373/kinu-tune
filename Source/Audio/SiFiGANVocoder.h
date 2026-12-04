@@ -27,7 +27,7 @@
 /**
  * SiFi-GAN neural vocoder wrapper, ONNX Runtime (Plan B route).
  *
- * Unlike BigVGAN, SiFi-GAN takes the edited pitch as data: the caller
+ * Unlike the NSF vocoder, SiFi-GAN takes the edited pitch as data: the caller
  * hands over the original waveform plus the source and edited F0
  * tracks, and this class builds the model's actual inputs on its
  * worker thread - the WORLD-based features of the original audio
@@ -38,7 +38,7 @@
  * The model is the project's own training output (24kHz, hop 120,
  * 43-dim mcep+bap features), small enough (about 35MB) to sit next to
  * the other models; it only ever runs on the background re-render
- * path. Session establishment mirrors BigVGANVocoder's ladder
+ * path. Session establishment walks a ladder of its own
  * (DirectML rungs, then CPU, each adopted only after a probe inference
  * succeeds), because this graph also contains ConvTranspose and Gather
  * nodes a DirectML session can accept at creation and fail on at
@@ -198,8 +198,8 @@ private:
                                       const std::array<std::vector<float>, 4> &dfs,
                                       size_t inStart, size_t inEnd);
 
-  // (Re)creates onnxSession from the given model file; see
-  // BigVGANVocoder::createSessionFor for the contract. Returns false
+  // (Re)creates onnxSession from the given model file, walking the
+  // session ladder described in the class comment. Returns false
   // when the model's signature is not the expected 6-in/2-out.
   bool createSessionFor(const juce::File &file, bool wantDirectML,
                         GraphOptimizationLevel optLevel);

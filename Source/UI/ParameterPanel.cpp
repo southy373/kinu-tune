@@ -33,16 +33,10 @@ constexpr int kControlRowHeight = 26;       // label + control rows
 constexpr int kBrightnessRowHeight = 28;
 constexpr int kLanguageRowHeight = 26;          // language selector row
 
-// Batch 4: the pitch-shift group inside the Rendering card - a small
-// caption plus three radio rows stacked under the engine radios.
-constexpr int kPitchShiftLabelHeight = 18;
-
 constexpr int kSynthesisCardHeight =
     kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kRadioRowHeight + kRowGap +
-    // Batch 6: the SiFi-GAN engine radio gets its own row under the pair.
+    // Batch 6: the SiFi-GAN engine radio gets its own row under the first.
     kRadioRowHeight + kRowGap +
-    kPitchShiftLabelHeight + kRowGap +
-    (kRadioRowHeight + kRowGap) * 3 +
     kRenderStatusRowHeight + kInnerPadY;
 
 // The inference device row is optional: it adds itself, leading gap included,
@@ -284,31 +278,17 @@ ParameterPanel::ParameterPanel()
 
     for (auto* radio : { &chromaticToggle, &scaleToggle,
                          &beatsTimelineToggle, &timeTimelineToggle,
-                         &vocoderEngineToggle, &psolaEngineToggle,
-                         &siFiEngineToggle,
-                         &psolaShiftToggle, &rubberBandShiftToggle,
-                         &signalsmithShiftToggle })
+                         &vocoderEngineToggle, &siFiEngineToggle })
     {
         addAndMakeVisible(radio);
         radio->setClickingTogglesState(true);
         radio->addListener(this);
     }
 
-    // The pitch-shift caption: same grey as the other small labels in
-    // the card, smaller than a card title so the group reads as part of
-    // Rendering rather than as a fifth card.
-    addAndMakeVisible(pitchShiftLabel);
-    pitchShiftLabel.setColour(juce::Label::textColourId, juce::Colour(0xFF9B9B9Bu));
-    pitchShiftLabel.setFont(AppFont::getBoldFont(13.0f));
-    psolaShiftToggle.setButtonText("PSOLA");
-    rubberBandShiftToggle.setButtonText("Rubber Band");
-    signalsmithShiftToggle.setButtonText("Signalsmith");
-    refreshPitchShiftToggles();
-
-    // The button text stays plain language; the algorithm names live here, so
-    // they are discoverable without putting "PC-NSF-HiFiGAN" in a 55px label.
+    // The engine tooltips name the models and say why an option is
+    // disabled or slow; refreshVocoderToggleAvailability keeps them
+    // matched to the support level.
     refreshVocoderToggleAvailability();
-    psolaEngineToggle.setTooltip(TR("tooltip.engine_psola"));
 
     // Device row: added hidden. It appears only once the host tells us the
     // engine is AI Resynthesis and there is more than one device to run it on
@@ -525,54 +505,13 @@ void ParameterPanel::resized()
     synthesisSectionLabel.setBounds(bounds.removeFromTop(kSectionLabelHeight));
     bounds.removeFromTop(kSectionLabelGap);
 
-    // Both options stay on one row, sharing it in proportion to how wide each
-    // label actually is rather than in half. Measured with GlyphArrangement
-    // against the real typeface at the real size, so this holds through a font
-    // change, DPI scaling or translation - an estimate would not.
-    //
-    // Splitting the space left after the two radio circles, rather than the
-    // row itself, is what makes the proportion work: each label then gets the
-    // same fraction of what it needs, so if the pair cannot fit at full size
-    // they shrink together instead of the long one being squashed while the
-    // short one keeps its size. RadioButton paints through drawFittedText,
-    // which only ever shrinks, so any slack simply renders at full size.
-    auto engineRow = bounds.removeFromTop(kRadioRowHeight);
-    const auto engineFont = AppFont::getFont(15.0f);
-    constexpr int radioInset = 30; // circle plus gap, as paintButton trims
-
-    const int vocoderTextWidth = juce::GlyphArrangement::getStringWidthInt(
-        engineFont, vocoderEngineToggle.getButtonText());
-    const int psolaTextWidth = juce::GlyphArrangement::getStringWidthInt(
-        engineFont, psolaEngineToggle.getButtonText());
-    const int totalTextWidth = juce::jmax(1, vocoderTextWidth + psolaTextWidth);
-
-    const int sharedTextWidth =
-        juce::jmax(0, engineRow.getWidth() - columnGap - 2 * radioInset);
-    const int vocoderWidth =
-        radioInset + (sharedTextWidth * vocoderTextWidth) / totalTextWidth;
-
-    auto vocoderArea = engineRow.removeFromLeft(vocoderWidth);
-    engineRow.removeFromLeft(columnGap);
-    vocoderEngineToggle.setBounds(vocoderArea);
-    psolaEngineToggle.setBounds(engineRow);
-
-    // Batch 6: the SiFi-GAN radio on its own full-width row - three
-    // labels cannot share the row above without squeezing the two that
-    // were already there, and the pitch-shift group below sets the
-    // stacked-row precedent.
+    // Batch 7: the two engine radios stack full-width, PC-NSF-HiFiGAN
+    // first - the stacked rows the SiFi-GAN radio and the (now removed)
+    // pitch-shift group already used, so each label gets the whole card
+    // width instead of a negotiated share of one row.
+    vocoderEngineToggle.setBounds(bounds.removeFromTop(kRadioRowHeight));
     bounds.removeFromTop(kRowGap);
     siFiEngineToggle.setBounds(bounds.removeFromTop(kRadioRowHeight));
-
-    // Batch 4: the pitch-shift group, stacked full-width under its
-    // caption so the three algorithm names never have to share a row.
-    bounds.removeFromTop(kRowGap);
-    pitchShiftLabel.setBounds(bounds.removeFromTop(kPitchShiftLabelHeight));
-    bounds.removeFromTop(kRowGap);
-    psolaShiftToggle.setBounds(bounds.removeFromTop(kRadioRowHeight));
-    bounds.removeFromTop(kRowGap);
-    rubberBandShiftToggle.setBounds(bounds.removeFromTop(kRadioRowHeight));
-    bounds.removeFromTop(kRowGap);
-    signalsmithShiftToggle.setBounds(bounds.removeFromTop(kRadioRowHeight));
 
     bounds.removeFromTop(kRowGap);
     renderStatusLabel.setBounds(bounds.removeFromTop(kRenderStatusRowHeight));
@@ -788,14 +727,11 @@ void ParameterPanel::buttonClicked(juce::Button* button)
         return;
     }
 
-    if (button == &vocoderEngineToggle || button == &psolaEngineToggle ||
-        button == &siFiEngineToggle)
+    if (button == &vocoderEngineToggle || button == &siFiEngineToggle)
     {
         auto picked = synthesisEngine;
         if (button == &vocoderEngineToggle && vocoderEngineToggle.getToggleState())
             picked = SynthesisEngineType::Vocoder;
-        else if (button == &psolaEngineToggle && psolaEngineToggle.getToggleState())
-            picked = SynthesisEngineType::Psola;
         else if (button == &siFiEngineToggle && siFiEngineToggle.getToggleState())
             picked = SynthesisEngineType::SiFiGAN;
 
@@ -805,27 +741,6 @@ void ParameterPanel::buttonClicked(juce::Button* button)
             setSynthesisEngineInternal(picked, true);
         else
             refreshSynthesisToggles();
-        return;
-    }
-
-    if (button == &psolaShiftToggle || button == &rubberBandShiftToggle ||
-        button == &signalsmithShiftToggle)
-    {
-        auto picked = pitchShiftEngine;
-        if (button == &psolaShiftToggle && psolaShiftToggle.getToggleState())
-            picked = PitchShiftEngine::Psola;
-        else if (button == &rubberBandShiftToggle &&
-                 rubberBandShiftToggle.getToggleState())
-            picked = PitchShiftEngine::RubberBand;
-        else if (button == &signalsmithShiftToggle &&
-                 signalsmithShiftToggle.getToggleState())
-            picked = PitchShiftEngine::SignalsmithStretch;
-
-        // Same rule as the engine group: never leave it unselected.
-        if (picked != pitchShiftEngine)
-            setPitchShiftEngineInternal(picked, true);
-        else
-            refreshPitchShiftToggles();
         return;
     }
 
@@ -894,14 +809,8 @@ void ParameterPanel::refreshLocalisedText()
     scaleToggle.setButtonText(TR("param.scale"));
 
     vocoderEngineToggle.setButtonText(TR("param.engine_vocoder"));
-    psolaEngineToggle.setButtonText(TR("param.engine_psola"));
     siFiEngineToggle.setButtonText(TR("param.engine_sifigan"));
     refreshVocoderToggleAvailability();
-    psolaEngineToggle.setTooltip(TR("tooltip.engine_psola"));
-
-    // Only the group's caption is localised; the three algorithm names
-    // are proper nouns and stay as they are in every language.
-    pitchShiftLabel.setText(TR("param.pitch_shift"), juce::dontSendNotification);
 
     renderDeviceLabel.setText(TR("param.device"), juce::dontSendNotification);
     refreshRenderStatusText();
@@ -1113,18 +1022,12 @@ void ParameterPanel::setSynthesisEngine(SynthesisEngineType type)
 
 void ParameterPanel::setSynthesisEngineInternal(SynthesisEngineType type, bool notify)
 {
-    // A disabled option cannot be the selected one, or picking Classic once
-    // would leave no way back. Whoever asked for the vocoder (saved settings,
-    // the controller) still holds it, so report the move even when the request
-    // itself was silent.
-    if ((type == SynthesisEngineType::Vocoder ||
-         type == SynthesisEngineType::SiFiGAN) &&
-        aiSupport == AiResynthesisSupport::Unavailable)
-    {
-        type = SynthesisEngineType::Psola;
-        notify = true;
-    }
-
+    // Batch 7: the selection is taken as asked, even when AI support is
+    // Unavailable and both radios are disabled. Until batch 6.1 an
+    // unavailable AI choice was moved to Classic here; there is no
+    // Classic any more, and moving the choice to the other AI engine
+    // would be the silent substitution the user ruled out - the
+    // selection stays, and its renders fail with the reason shown.
     synthesisEngine = type;
     refreshSynthesisToggles();
 
@@ -1136,49 +1039,15 @@ void ParameterPanel::refreshSynthesisToggles()
 {
     vocoderEngineToggle.setToggleState(synthesisEngine == SynthesisEngineType::Vocoder,
                                        juce::dontSendNotification);
-    psolaEngineToggle.setToggleState(synthesisEngine == SynthesisEngineType::Psola,
-                                     juce::dontSendNotification);
     siFiEngineToggle.setToggleState(synthesisEngine == SynthesisEngineType::SiFiGAN,
                                     juce::dontSendNotification);
     refreshRenderDeviceRow();
-}
-
-void ParameterPanel::setPitchShiftEngine(PitchShiftEngine engine)
-{
-    setPitchShiftEngineInternal(engine, false);
-}
-
-void ParameterPanel::setPitchShiftEngineInternal(PitchShiftEngine engine,
-                                                 bool notify)
-{
-    pitchShiftEngine = engine;
-    refreshPitchShiftToggles();
-
-    if (notify && onPitchShiftEngineChanged)
-        onPitchShiftEngineChanged(pitchShiftEngine);
-}
-
-void ParameterPanel::refreshPitchShiftToggles()
-{
-    psolaShiftToggle.setToggleState(pitchShiftEngine == PitchShiftEngine::Psola,
-                                    juce::dontSendNotification);
-    rubberBandShiftToggle.setToggleState(
-        pitchShiftEngine == PitchShiftEngine::RubberBand,
-        juce::dontSendNotification);
-    signalsmithShiftToggle.setToggleState(
-        pitchShiftEngine == PitchShiftEngine::SignalsmithStretch,
-        juce::dontSendNotification);
 }
 
 void ParameterPanel::setAiResynthesisSupport(AiResynthesisSupport support)
 {
     aiSupport = support;
     refreshVocoderToggleAvailability();
-
-    if (aiSupport == AiResynthesisSupport::Unavailable &&
-        (synthesisEngine == SynthesisEngineType::Vocoder ||
-         synthesisEngine == SynthesisEngineType::SiFiGAN))
-        setSynthesisEngineInternal(SynthesisEngineType::Psola, true);
 }
 
 void ParameterPanel::refreshVocoderToggleAvailability()
@@ -1218,11 +1087,9 @@ void ParameterPanel::setRenderStatus(RenderStatus status,
 
 void ParameterPanel::refreshRenderStatusText()
 {
-    const auto engineName = TR(renderStatusEngine == SynthesisEngineType::Psola
-                                   ? "param.engine_psola"
-                                   : renderStatusEngine == SynthesisEngineType::SiFiGAN
-                                         ? "param.engine_sifigan"
-                                         : "param.engine_vocoder");
+    const auto engineName = TR(renderStatusEngine == SynthesisEngineType::SiFiGAN
+                                   ? "param.engine_sifigan"
+                                   : "param.engine_vocoder");
     const char* key = "status.render_none";
     switch (renderStatus)
     {
@@ -1260,8 +1127,9 @@ void ParameterPanel::setRenderDeviceOptions(const juce::StringArray& deviceNames
 
 void ParameterPanel::refreshRenderDeviceRow()
 {
-    // Only PSOLA's counterpart runs a model, and a single-device machine has
-    // nothing to pick between, so anything else leaves the row out entirely.
+    // Only the vocoder's device is the user's to pick here, and a
+    // single-device machine has nothing to pick between, so anything
+    // else leaves the row out entirely.
     const bool shouldShow = synthesisEngine == SynthesisEngineType::Vocoder &&
                             renderDeviceNames.size() > 1;
 

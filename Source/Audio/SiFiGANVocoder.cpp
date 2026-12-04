@@ -31,8 +31,7 @@ namespace
   constexpr std::uint64_t kExcitationSeed = 12345;
 
   // CPU thread budget for inference: about 70% of the logical cores,
-  // never fewer than 2 - the same policy as BigVGANVocoder's, for the
-  // same reason (the host DAW keeps the rest of the machine).
+  // never fewer than 2, so the host DAW keeps the rest of the machine.
   int siFiGanCpuThreadCount()
   {
     return std::max(2, static_cast<int>(std::thread::hardware_concurrency() *
@@ -567,8 +566,8 @@ std::vector<float> SiFiGANVocoder::infer(
     lastError.clear();
     return waveform;
   }
-  // A cancelled inference is not a DirectML failure (same reasoning as
-  // BigVGANVocoder::infer): do not retry a superseded render on the CPU.
+  // A cancelled inference is not a DirectML failure: do not retry a
+  // superseded render on the CPU.
   if (!usingGpuProvider || isShuttingDown.load() ||
       (cancelFlag && cancelFlag->load()))
     return waveform;

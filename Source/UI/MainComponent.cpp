@@ -606,20 +606,13 @@ MainComponent::MainComponent(bool enableAudioDevice)
     // the previous engine would stay until the user happened to edit again.
     rerenderEditedNotes();
   };
-  parameterPanel.setPitchShiftEngine(settingsManager->getPitchShiftEngine());
-  parameterPanel.onPitchShiftEngineChanged = [this](PitchShiftEngine engine)
-  {
-    settingsManager->setPitchShiftEngine(engine);
-    settingsManager->saveConfig();
-    if (editorController)
-      editorController->setPitchShiftEngine(engine);
-    // Same rule as the synthesis engine switch: re-render everything
-    // with the newly chosen pitch-shift algorithm.
-    rerenderEditedNotes();
-  };
-  // After the callback above is wired: where AI Resynthesis cannot run, this
-  // moves a saved AI choice to Classic, and that has to be saved and handed to
-  // the controller.
+  // Batch 7: the pitch-shift radio group is gone with the routes it
+  // served, so the panel no longer reports pitch-shift changes. The
+  // setting itself still loads and reaches the controller above; the
+  // DSP stage it names is dormant in the synthesizer.
+  // After the callback above is wired: where the AI engines cannot run,
+  // this disables the engine radios. The saved selection itself is left
+  // alone - there is no fallback engine to move it to.
   parameterPanel.setAiResynthesisSupport(getAiResynthesisSupport());
   refreshRenderDeviceOptions();
   parameterPanel.onRenderDeviceChanged = [this](int deviceId)

@@ -5,65 +5,64 @@
 #include <atomic>
 
 /**
- * Engines available for resynthesising edited regions.
+ * Engines available for resynthesising edited regions. Both are neural
+ * vocoders; batch 7 removed the Classic (PSOLA) engine and the BigVGAN
+ * route, so there is no non-AI engine left to fall back to - an engine
+ * whose model cannot load fails its renders with the reason shown,
+ * never a substitute engine (the 0.6.1 no-silent-fallback rule, now
+ * covering both engines).
  */
 enum class SynthesisEngineType
 {
     Vocoder = 0,   // PC-NSF-HiFiGAN neural vocoder (mel + F0 -> waveform)
-    Psola,         // Classic - time-domain PSOLA (pitch-synchronous overlap-add)
     SiFiGAN        // SiFi-GAN neural vocoder (source features + edited F0 -> waveform), the Plan B route
 };
 
 /**
- * Default engine for a fresh install/instance with no saved preference.
- *
- * - macOS: the neural vocoder, which Core ML always takes off the CPU.
- * - Linux: classic PSOLA, since the vocoder only runs on CPU there (no
- *   CUDA/DirectML/CoreML execution provider).
- * - Windows: the vocoder only when there is real GPU headroom for it. A
- *   machine with no hardware adapter, or whose only adapter is an integrated
- *   GPU sharing system memory, starts on classic PSOLA instead - DirectML on an
- *   iGPU is barely faster than the CPU for this model, and every edit would
- *   render slowly. A lone adapter whose name contains "Intel" also starts on
- *   classic, regardless of its reported memory architecture. Other machines
- *   with a discrete card (including iGPU + dGPU laptops) keep the vocoder.
- *
- * The Windows check touches DXGI/D3D12, so the result is computed once and
- * cached for the life of the process.
+ * Default engine for a fresh install/instance with no saved preference:
+ * the PC-NSF-HiFiGAN vocoder, on every platform. Its model ships with
+ * the installer, so a fresh install can always select it; where ONNX
+ * Runtime itself cannot run, the selection stays and renders fail with
+ * the reason shown rather than switching engines behind the user's back.
  */
 SynthesisEngineType defaultSynthesisEngineType();
 
 /**
- * Apply hardware policy when restoring an engine preference. On Windows a
- * single Intel adapter takes precedence over the saved engine. Explicit engine
- * changes during the session remain available.
+ * Apply policy when restoring an engine preference. Batch 7: the saved
+ * choice is kept as it is - there is no fallback engine to move it to,
+ * and a choice whose model cannot load fails visibly at render time
+ * instead. Kept as the single place saved values pass through, so the
+ * string conversion's migration (a saved "PSOLA" lands on the vocoder)
+ * and any future policy meet in one spot.
  */
 SynthesisEngineType synthesisEngineTypeForSavedPreference(SynthesisEngineType type);
 
 /**
- * Whether AI Resynthesis (the neural vocoder) can be chosen on this computer.
+ * Whether the AI engines can be chosen on this computer.
  */
 enum class AiResynthesisSupport
 {
-    Unavailable,  // cannot run here: shown disabled, and never left selected
+    Unavailable,  // cannot run here: shown disabled; a saved selection stays
+                  // selected and its renders fail with the reason shown
     CpuOnly,      // runs on the CPU only: selectable, but every render is slow
     Accelerated   // runs off the CPU (Core ML, DirectML)
 };
 
 /**
  * - macOS: Accelerated (Core ML).
- * - Windows: Unavailable when the bundled ONNX Runtime cannot be loaded;
- *   Accelerated when a DirectML build finds DirectML and a hardware adapter;
- *   CpuOnly otherwise. The Windows release build enables DirectML with a
- *   bundled runtime, and the vocoders fall back to the CPU where DirectML
- *   cannot run, so the user may pick AI there too.
+ * - Windows: Unavailable when the bundled ONNX Runtime cannot be loaded,
+ *   or when neither the PC-NSF-HiFiGAN model nor the SiFi-GAN model pair
+ *   is in the models folder; Accelerated when a DirectML build finds
+ *   DirectML and a hardware adapter; CpuOnly otherwise. The Windows
+ *   release build enables DirectML with a bundled runtime, and the
+ *   vocoders fall back to the CPU where DirectML cannot run, so the user
+ *   may pick an AI engine there too.
  * - Linux, and any build without ONNX Runtime: Unavailable.
  *
  * Kept next to defaultSynthesisEngineType() so the two answers are decided in
- * one place. Everywhere the default can be AI, this says AI can be chosen,
- * except when ONNX Runtime fails to load; ParameterPanel::setAiResynthesisSupport
- * then moves an AI choice to Classic. That setter is the only place this answer
- * reaches the engine choice.
+ * one place. ParameterPanel::setAiResynthesisSupport is the only place this
+ * answer reaches the engine choice; since batch 7 it only enables or
+ * disables the radios - it never moves a selection to another engine.
  */
 AiResynthesisSupport getAiResynthesisSupport();
 
@@ -91,7 +90,6 @@ inline const char* synthesisEngineTypeToString(SynthesisEngineType type)
 {
     switch (type)
     {
-        case SynthesisEngineType::Psola:   return "PSOLA";
         case SynthesisEngineType::Vocoder: return "Vocoder";
         case SynthesisEngineType::SiFiGAN: return "SiFiGAN";
         default:                           return "Vocoder";
@@ -103,8 +101,11 @@ inline const char* synthesisEngineTypeToString(SynthesisEngineType type)
  */
 inline SynthesisEngineType stringToSynthesisEngineType(const juce::String& str)
 {
+    // Settings migration (batch 7): the Classic engine is gone, so a
+    // "PSOLA" value saved by an older version lands on the PC-NSF-HiFiGAN
+    // vocoder - the first engine - rather than erroring or sticking.
     if (str == "PSOLA")
-        return SynthesisEngineType::Psola;
+        return SynthesisEngineType::Vocoder;
     if (str == "Vocoder")
         return SynthesisEngineType::Vocoder;
     if (str == "SiFiGAN")

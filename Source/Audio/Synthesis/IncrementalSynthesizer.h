@@ -2,7 +2,6 @@
 
 #include "../../JuceHeader.h"
 #include "../../Models/Project.h"
-#include "../BigVGANVocoder.h"
 #include "../SiFiGANVocoder.h"
 #include "../SynthesisEngineType.h"
 #include "../Vocoder.h"
@@ -24,18 +23,21 @@
  *   voiced frames  → synthesized audio
  *   unvoiced frames → original audio (preserves breathing)
  *
- * Two engines produce that synthesized audio. Vocoder regenerates the region
- * from its mel spectrogram; the classic path transforms the original waveform
- * instead. AI Resynthesis takes a third route to the same span: the selected
- * pitch-shift engine (PSOLA by default; Rubber Band or Signalsmith Stretch
- * since batch 4 - see PitchShiftEngine) first renders the edited pitch into
- * a scratch waveform and BigVGANVocoder regenerates that waveform from its
- * own mel, because BigVGAN has no F0 input to steer. The classic path uses
- * the same pitch-shift engine directly. SiFi-GAN is the Plan B route to
- * the same span: it takes the edited F0 as data and generates from the
- * original audio's features, with no scratch waveform at all. Everything
- * after the render - blending, splicing, the audio move patches - is
- * identical for all of them.
+ * Two engines produce that synthesized audio (batch 7). The Vocoder
+ * (PC-NSF-HiFiGAN) regenerates the region from its mel spectrogram and
+ * the edited F0. SiFi-GAN is the Plan B route to the same span: it takes
+ * the edited F0 as data and generates from the original audio's
+ * features, with no scratch waveform at all. Everything after the
+ * render - blending, splicing, the audio move patches - is identical
+ * for both. A selected engine whose model is not loaded fails the
+ * render with the reason stored; neither engine ever renders in the
+ * other's place.
+ *
+ * The DSP pitch-shift stage below (renderPitchShiftAsync and the three
+ * synthesizers it dispatches to) served the Classic engine and the
+ * BigVGAN scratch render until batch 7 removed both routes. It is kept
+ * dormant - compiled, tested, but unreachable from any engine - until
+ * a later cleanup batch removes it.
  */
 class IncrementalSynthesizer {
 public:
@@ -46,16 +48,15 @@ public:
   ~IncrementalSynthesizer();
 
   void setVocoder(Vocoder *v) { vocoder = v; }
-  void setBigVganVocoder(BigVGANVocoder *v) { bigVganVocoder = v; }
   void setSiFiGanVocoder(SiFiGANVocoder *v) { siFiVocoder = v; }
   void setProject(Project *p) { project = p; }
   void setSynthesisEngine(SynthesisEngineType type) { synthesisEngine = type; }
   SynthesisEngineType getSynthesisEngine() const { return synthesisEngine; }
 
-  // Which algorithm moves the pitch before the rebuild stage (batch
-  // 4). Applies both to the classic path and to the scratch render the
-  // BigVGAN path consumes; read at dispatch time, so a change lands on
-  // the next render like an engine change does.
+  // Which algorithm the dormant DSP pitch-shift stage would use
+  // (batch 4). No engine route reaches that stage since batch 7, so
+  // this is retained plumbing only: the setting still loads and saves,
+  // and the stage's own tests still exercise it through here.
   void setPitchShiftEngine(PitchShiftEngine engine)
   {
     pitchShiftEngine = engine;
@@ -69,7 +70,8 @@ public:
   bool isSynthesizing() const { return isBusy.load(); }
 
   // Why the most recent engine render failed, when the engine reported
-  // one (currently the BigVGAN and SiFi-GAN paths). Empty when it did not.
+  // one (both engine gates set it, as do the vocoders' empty results).
+  // Empty when it did not.
   std::string getLastSynthesisError() const;
 
   // Record a failure reason in the same channel the getter reads.
@@ -99,9 +101,10 @@ private:
                                           const std::vector<double> &sourceFrameMap,
                                           const std::vector<float> &targetF0) const;
 
-  // Run one request through the selected pitch-shift engine. Both
-  // dispatch sites (classic output, BigVGAN scratch) go through here
-  // so the choice can never apply to one path and not the other.
+  // Run one request through the selected pitch-shift engine. Dormant
+  // since batch 7 (its two dispatch sites were the Classic output and
+  // the BigVGAN scratch render); kept with its synthesizers until the
+  // cleanup batch.
   void renderPitchShiftAsync(
       DspSynthesisRequest request,
       std::function<void(std::vector<float>)> onComplete,
@@ -111,7 +114,6 @@ private:
   std::string lastSynthesisError;
 
   Vocoder *vocoder = nullptr;
-  BigVGANVocoder *bigVganVocoder = nullptr;
   SiFiGANVocoder *siFiVocoder = nullptr;
   Project *project = nullptr;
   SynthesisEngineType synthesisEngine = SynthesisEngineType::Vocoder;

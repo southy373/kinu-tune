@@ -5,6 +5,7 @@
 #include "../../Utils/AppLogger.h"
 #include "../../Utils/Constants.h"
 #include "../../Utils/Localization.h"
+#include "../../Utils/PlatformPaths.h"
 #include "../../Utils/TimingRegionUtils.h"
 #include <algorithm>
 #include <cmath>
@@ -913,8 +914,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   // Every render starts with a clean slate: a failure reason belongs to
   // the render that produced it, so clear the stored one here - a later
   // failure on another path must not pick up the previous render's
-  // reason (batch 3 review, minor 1). The BigVGAN path sets it again
-  // below when its own render genuinely fails.
+  // reason (batch 3 review, minor 1). The engine paths set it again
+  // below when their own render genuinely fails.
   setLastSynthesisError("");
 
   // VariAudio Changes Bypass: no resynthesis happens at all. The composite
@@ -963,16 +964,12 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     return;
   }
 
-  // PSOLA transforms the original waveform, so it needs neither the model nor
-  // a loaded one, and it does not want the mel.
-  const bool usePsola = synthesisEngine == SynthesisEngineType::Psola;
-
-  // Plan B: SiFi-GAN runs only when its own engine is selected AND its
-  // model is loaded. The routes are mutually exclusive: a SiFi-GAN
-  // selection takes BigVGAN out of consideration entirely. In 0.6.0
-  // useBigVgan ignored the selection, so on any machine with the
-  // BigVGAN model loaded a SiFi-GAN selection silently rendered
-  // through BigVGAN and the SiFi-GAN route never ran (batch 6.1).
+  // The two engines are mutually exclusive: a selection runs its own
+  // engine or fails. In 0.6.0 the dispatch ignored the selection, so on
+  // any machine with the BigVGAN model loaded a SiFi-GAN selection
+  // silently rendered through BigVGAN and the SiFi-GAN route never ran
+  // (batch 6.1); batch 7 removed the BigVGAN route and the Classic
+  // engine, and the same exclusivity now guards both remaining engines.
   const bool siFiSelected = synthesisEngine == SynthesisEngineType::SiFiGAN;
   const bool useSiFi = siFiSelected && siFiVocoder != nullptr &&
                        siFiVocoder->isLoaded();
@@ -981,7 +978,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   // selection whose model cannot run fails the render, with the reason
   // stored where the UI reads it (EditorController::getLastSynthesisError,
   // shown as the render failure detail). It must not quietly render
-  // through BigVGAN or the NSF vocoder instead.
+  // through the NSF vocoder instead.
   if (siFiSelected && !useSiFi) {
     const std::string reason =
         siFiVocoder ? siFiVocoder->getLastError() : std::string();
@@ -993,15 +990,30 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     return;
   }
 
-  // AI Resynthesis renders through BigVGAN whenever its model is loaded:
-  // the PSOLA request below renders the edited pitch into a scratch
-  // waveform, and BigVGAN regenerates that waveform from its own mel. The
-  // NSF vocoder path further down runs only when BigVGAN is not loaded.
-  const bool useBigVgan = !usePsola && !useSiFi &&
-                          bigVganVocoder != nullptr &&
-                          bigVganVocoder->isLoaded();
+  // The same gate for the PC-NSF-HiFiGAN vocoder (batch 7): selected but
+  // not loaded fails the render with the reason, never a SiFi-GAN
+  // render in its place. The vocoder keeps no error string, so the
+  // reason names the model file the load needed.
+  const bool nsfSelected = synthesisEngine == SynthesisEngineType::Vocoder;
+  const bool useNsf = nsfSelected && vocoder != nullptr && vocoder->isLoaded();
+  if (nsfSelected && !useNsf) {
+    const auto modelPath = PlatformPaths::getVocoderModelFile();
+    const std::string reason =
+        vocoder == nullptr
+            ? "no vocoder"
+            : modelPath.exists()
+                  ? "model failed to load: " +
+                        modelPath.getFullPathName().toStdString()
+                  : "model file not found: " +
+                        modelPath.getFullPathName().toStdString();
+    setLastSynthesisError(
+        "PC-NSF-HiFiGAN is selected but its model is not loaded: " + reason);
+    if (onComplete)
+      onComplete(false);
+    return;
+  }
 
-  if (!project || (!usePsola && !useBigVgan && !useSiFi && !vocoder)) {
+  if (!project || (!useSiFi && !vocoder)) {
     if (onComplete)
       onComplete(false);
     return;
@@ -1009,7 +1021,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
 
   auto &audioData = project->getAudioData();
   // SiFi-GAN builds its own features from the waveform and the F0, so
-  // it does not need the analysis mel the other engines read.
+  // it does not need the analysis mel the vocoder reads.
   if ((audioData.melSpectrogram.empty() && !useSiFi) ||
       audioData.f0.empty()) {
     if (onComplete)
@@ -1017,13 +1029,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     return;
   }
 
-  if (!usePsola && !useBigVgan && !useSiFi && !vocoder->isLoaded()) {
-    if (onComplete)
-      onComplete(false);
-    return;
-  }
-
-  if ((usePsola || useBigVgan || useSiFi) &&
+  if (useSiFi &&
       audioData.originalWaveform.getNumSamples() == 0 &&
       audioData.waveform.getNumSamples() == 0) {
     if (onComplete)
@@ -1115,11 +1121,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
       commitText = "(none)";
 
     LOG(juce::String("synthesizeRegion: engine=") +
-        (usePsola ? "PSOLA"
-                  : useBigVgan ? "BigVGAN"
-                  : useSiFi ? "SiFi-GAN"
-                            : "Vocoder") +
-        "  pitchShift=" + pitchShiftEngineToString(pitchShiftEngine) +
+        (useSiFi ? "SiFi-GAN" : "PC-NSF-HiFiGAN") +
         "  noteAnchors=" + (hasDirtyNoteAnchors ? "yes" : "NO") +
         "  dirtyNotes=" + juce::String(dirtyNoteCount) +
         "  f0Dirty=[" + juce::String(f0DirtyStart) + "," +
@@ -1468,11 +1470,11 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   // formant behaviour is unchanged.
   const bool hasProjectWideEdit = project->hasProjectWideEdit();
 
-  // Mel is the NSF vocoder's input and is not cheap to copy, so the PSOLA
-  // path skips building it entirely. The BigVGAN path skips it too: its mel
-  // is computed from the scratch PSOLA render, not from this analysis mel.
+  // Mel is the NSF vocoder's input and is not cheap to copy, so the
+  // SiFi-GAN path skips building it entirely: it rebuilds its own
+  // features from the waveform instead.
   std::vector<std::vector<float>> melRange;
-  if (!usePsola && !useBigVgan && !useSiFi) {
+  if (!useSiFi) {
     // Frames past the analysis mel (a stretched tail) start from the
     // last analysis frame; the timing pass and the gap bridging below
     // overwrite everything a note covers or connects.
@@ -1486,9 +1488,9 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     }
     applyNoteTimingToMel(*project, startFrame, endFrame, melRange);
     // Batch 3: bridge the mel across the gaps between retimed notes
-    // with the same (bridged) source map the PSOLA path reads, so the
-    // NSF vocoder does not jump between unrelated source frames at a
-    // join either.
+    // with the same (bridged) source map the render range is built
+    // from, so the NSF vocoder does not jump between unrelated source
+    // frames at a join either.
     if (!melRange.empty()) {
       const auto gapMap = buildSourceFrameMap(startFrame, endFrame);
       const auto covered =
@@ -1504,70 +1506,6 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
         onComplete(false);
       return;
     }
-  }
-
-  // PSOLA's two input curves: where each output frame reads from in the
-  // original audio, and how far its pitch has to move once it gets there.
-  // Built here on the message thread while the project is stable. The
-  // BigVGAN path builds the same request: its PSOLA render is the scratch
-  // waveform BigVGAN then regenerates.
-  DspSynthesisRequest dspRequest;
-  if (usePsola || useBigVgan) {
-    const auto sourceFrameMap = buildSourceFrameMap(startFrame, endFrame);
-    auto pitchRatio =
-        buildPitchRatioCurve(startFrame, endFrame, sourceFrameMap, adjustedF0Range);
-
-    if (sourceFrameMap.empty() || pitchRatio.empty()) {
-      if (onComplete)
-        onComplete(false);
-      return;
-    }
-
-    // Copy only the span the curves actually reach, plus a window of context
-    // on each side, rather than the whole track on every keystroke.
-    double minSourceFrame = sourceFrameMap.front();
-    double maxSourceFrame = sourceFrameMap.front();
-    for (double frame : sourceFrameMap) {
-      minSourceFrame = std::min(minSourceFrame, frame);
-      maxSourceFrame = std::max(maxSourceFrame, frame);
-    }
-
-    // Enough margin for the widest grain PSOLA can ask for at the lowest
-    // pitch it will track, plus room for the mark search either side.
-    const int context = 4096;
-    const int totalSourceSamples = origWaveform.getNumSamples();
-    const int sourceStart = std::clamp(
-        static_cast<int>(std::floor(minSourceFrame)) * hopSize - context, 0,
-        std::max(0, totalSourceSamples));
-    const int sourceEnd = std::clamp(
-        (static_cast<int>(std::ceil(maxSourceFrame)) + 1) * hopSize + context, 0,
-        totalSourceSamples);
-
-    if (sourceEnd <= sourceStart || origWaveform.getNumChannels() <= 0) {
-      if (onComplete)
-        onComplete(false);
-      return;
-    }
-
-    const float *sourcePtr = origWaveform.getReadPointer(0);
-    dspRequest.source.assign(sourcePtr + sourceStart, sourcePtr + sourceEnd);
-    dspRequest.sourceStartSample = sourceStart;
-    dspRequest.sourceFrame = sourceFrameMap;
-    dspRequest.pitchRatio = std::move(pitchRatio);
-    dspRequest.hopSize = hopSize;
-    dspRequest.numOutputFrames = endFrame - startFrame;
-    dspRequest.sampleRate = audioData.sampleRate;
-
-    // PSOLA places one grain per pitch period, so it needs the original pitch
-    // itself rather than only the ratio, and the voiced mask to know where a
-    // period is meaningful at all. Absolute frame indexing, so a retimed note
-    // reading outside the range still resolves.
-    dspRequest.sourceF0 =
-        audioData.denseF0.empty() ? audioData.f0 : audioData.denseF0;
-    dspRequest.sourceVoiced.resize(audioData.voicedMask.size());
-    for (size_t frame = 0; frame < audioData.voicedMask.size(); ++frame)
-      dspRequest.sourceVoiced[frame] =
-          audioData.voicedMask[frame] ? uint8_t{1} : uint8_t{0};
   }
 
   if (onProgress)
@@ -2302,43 +2240,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
         }).detach();
       };
 
-  if (usePsola) {
-    renderPitchShiftAsync(std::move(dspRequest), std::move(onRendered),
-                          capturedCancelFlag);
-  } else if (useBigVgan) {
-    // BigVGAN has no F0 input, so the edited pitch reaches it as audio:
-    // the selected pitch-shift engine renders the scratch waveform and
-    // BigVGAN regenerates it from its mel. The result rejoins through
-    // the same callback as every other engine, so blending and
-    // committing stay engine-agnostic.
-    auto *bigVgan = bigVganVocoder;
-    auto *synth = this;
-    const int renderSampleRate = audioData.sampleRate;
-    renderPitchShiftAsync(
-        std::move(dspRequest),
-        [bigVgan, synth, renderSampleRate,
-         onRendered = std::move(onRendered),
-         capturedCancelFlag](std::vector<float> scratch) mutable {
-          if (scratch.empty() ||
-              (capturedCancelFlag && capturedCancelFlag->load())) {
-            onRendered({});
-            return;
-          }
-          bigVgan->inferFromWaveformAsync(
-              std::move(scratch), renderSampleRate,
-              [bigVgan, synth,
-               onRendered = std::move(onRendered)](
-                  std::vector<float> result) mutable {
-                // An empty BigVGAN result fails the whole render; keep
-                // the vocoder's reason so the UI can show it.
-                if (result.empty())
-                  synth->setLastSynthesisError(bigVgan->getLastError());
-                onRendered(std::move(result));
-              },
-              capturedCancelFlag);
-        },
-        capturedCancelFlag);
-  } else if (useSiFi) {
+  if (useSiFi) {
     // Plan B: the edited pitch reaches SiFi-GAN as data, not audio.
     // The vocoder rebuilds the source features from the original
     // waveform and the analysed F0 and generates from the edited F0
@@ -2395,6 +2297,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
         },
         capturedCancelFlag);
   } else {
+    // The PC-NSF-HiFiGAN vocoder: the gates above have established it
+    // is the selected engine and its model is loaded (useNsf).
     vocoder->inferAsync(std::move(melRange), std::move(adjustedF0Range),
                         std::move(onRendered));
   }

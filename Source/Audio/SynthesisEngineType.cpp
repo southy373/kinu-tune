@@ -134,25 +134,25 @@ const WindowsGpuCapabilities &getWindowsGpuCapabilities()
 } // namespace
 
 #ifndef KINU_ENABLE_AI_RESYNTHESIS
-// Kinu Tune (speech build): the neural vocoder (PC-NSF-HiFiGAN, CC BY-NC-SA 4.0)
-// is not shipped or loaded. AI Resynthesis is provided by BigVGAN v2 (MIT)
-// instead, and only when its model file has been placed in the models
-// folder; classic PSOLA remains the default and the fallback.
+// FlexaTune build (batch 7): the PC-NSF-HiFiGAN vocoder (CC BY-NC-SA 4.0)
+// ships with the installer again and is the first engine and the default;
+// SiFi-GAN is the second engine. The Classic (PSOLA) engine and the
+// BigVGAN route are gone, so no policy here moves a selection to another
+// engine: a selection whose model cannot load fails its renders with the
+// reason shown (the 0.6.1 no-silent-fallback rule).
 SynthesisEngineType defaultSynthesisEngineType()
 {
-  return SynthesisEngineType::Psola;
+  return SynthesisEngineType::Vocoder;
 }
 
 SynthesisEngineType
 synthesisEngineTypeForSavedPreference(SynthesisEngineType type)
 {
-  // Keep a saved AI choice only while the BigVGAN model is actually there;
-  // otherwise the choice could never render and moves to Classic, matching
-  // how ParameterPanel treats an AI choice this machine cannot run.
-  if ((type == SynthesisEngineType::Vocoder ||
-       type == SynthesisEngineType::SiFiGAN) &&
-      getAiResynthesisSupport() == AiResynthesisSupport::Unavailable)
-    return SynthesisEngineType::Psola;
+  // Kept as-is: with no fallback engine left, moving a saved AI choice
+  // anywhere would be a silent substitution. A choice this machine
+  // cannot run stays selected and fails visibly at render time; the
+  // string conversion has already migrated a saved "PSOLA" to the
+  // vocoder.
   return type;
 }
 
@@ -162,24 +162,24 @@ AiResynthesisSupport getAiResynthesisSupport()
   if (!OnnxRuntime::isAvailable())
     return AiResynthesisSupport::Unavailable;
 
-  // AI Resynthesis is offered when at least one AI route can actually
-  // load: BigVGAN, or SiFi-GAN (model and stats sidecar - the vocoder
-  // refuses one without the other). Until batch 6 only the BigVGAN
-  // file counted, so a SiFi-GAN-only install was told AI was
+  // The AI engines are offered when at least one of them can actually
+  // load: PC-NSF-HiFiGAN, or SiFi-GAN (model and stats sidecar - the
+  // vocoder refuses one without the other). Until batch 6 only the
+  // BigVGAN file counted, so a SiFi-GAN-only install was told AI was
   // unavailable and the panel moved a SiFi-GAN selection to Classic.
-  const bool bigVganPresent =
-      PlatformPaths::getBigVganModelFile().existsAsFile();
+  const bool nsfPresent =
+      PlatformPaths::getVocoderModelFile().existsAsFile();
   const bool siFiPresent =
       PlatformPaths::getSiFiGanModelFile().existsAsFile() &&
       PlatformPaths::getSiFiGanStatsFile().existsAsFile();
-  if (!bigVganPresent && !siFiPresent)
+  if (!nsfPresent && !siFiPresent)
     return AiResynthesisSupport::Unavailable;
 
 #if defined(_WIN32) && defined(USE_DIRECTML)
-  // BigVGANVocoder prefers DirectML in DirectML builds, in the same way
-  // as the NSF vocoder below. A DirectML runtime can be installed on a
-  // machine with no hardware adapter to run it on, and the vocoder then
-  // falls back to the CPU, so require both before calling it accelerated.
+  // The NSF vocoder prefers DirectML in DirectML builds. A DirectML
+  // runtime can be installed on a machine with no hardware adapter to
+  // run it on, and the vocoder then falls back to the CPU, so require
+  // both before calling it accelerated.
   try
   {
     for (const auto &provider : Ort::GetAvailableProviders())
@@ -199,23 +199,15 @@ AiResynthesisSupport getAiResynthesisSupport()
 #else
 SynthesisEngineType defaultSynthesisEngineType()
 {
-#if JUCE_LINUX
-  return SynthesisEngineType::Psola;
-#elif defined(_WIN32)
-  return getWindowsGpuCapabilities().vocoderCapable
-             ? SynthesisEngineType::Vocoder
-             : SynthesisEngineType::Psola;
-#else
+  // Batch 7: the Classic engine no longer exists, so the vocoder is the
+  // default on every platform, whatever the GPU headroom - on a machine
+  // that can only run it on the CPU it is slow, but it is the engine the
+  // user selected, and there is no substitute to offer instead.
   return SynthesisEngineType::Vocoder;
-#endif
 }
 
 SynthesisEngineType synthesisEngineTypeForSavedPreference(SynthesisEngineType type)
 {
-#ifdef _WIN32
-  if (getWindowsGpuCapabilities().singleIntelAdapter)
-    return SynthesisEngineType::Psola;
-#endif
   return type;
 }
 

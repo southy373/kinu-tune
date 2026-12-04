@@ -1,7 +1,6 @@
 #pragma once
 
 #include "../JuceHeader.h"
-#include "../Audio/Synthesis/PitchShiftEngine.h"
 #include "../Audio/SynthesisEngineType.h"
 #include "../Models/Note.h"
 #include "../Models/Project.h"
@@ -40,19 +39,16 @@ public:
     void setSelectedNote(Note* note);
     void setSynthesisEngine(SynthesisEngineType type);
     SynthesisEngineType getSynthesisEngine() const { return synthesisEngine; }
-    // Batch 4: which algorithm performs the pitch-shift stage. A
-    // separate choice from the synthesis engine above (that one picks
-    // what rebuilds the shifted audio); shown as its own radio group
-    // under a "Pitch shift" caption in the same Rendering card.
-    void setPitchShiftEngine(PitchShiftEngine engine);
-    PitchShiftEngine getPitchShiftEngine() const { return pitchShiftEngine; }
     // VariAudio Changes Bypass (Rendering card, under the engine radios):
     // while on, playback is the pristine original and resynthesis is
     // suspended. Session-only - the owner (MainComponent) applies it to the
     // current project; nothing here is saved.
-    // Whether the AI Resynthesis radio can be clicked (getAiResynthesisSupport).
-    // A disabled option is never left selected: an AI choice is moved to
-    // Classic and reported through onSynthesisEngineChanged, so it is saved.
+    // Whether the AI engine radios can be clicked (getAiResynthesisSupport).
+    // Since batch 7 both engines are AI and there is no fallback engine,
+    // an unavailable support level only disables the radios: the current
+    // selection is left exactly as it is, and its renders fail with the
+    // reason shown rather than being silently re-pointed at the other
+    // engine.
     void setAiResynthesisSupport(AiResynthesisSupport support);
 
     // ===== Rendering card: status line under the engine radios =====
@@ -101,7 +97,6 @@ public:
     std::function<void(bool)> onTimelineSnapCycleChanged;
     std::function<void(double)> onUiBrightnessChanged;
     std::function<void(SynthesisEngineType)> onSynthesisEngineChanged;
-    std::function<void(PitchShiftEngine)> onPitchShiftEngineChanged;
     std::function<void(int)> onRenderDeviceChanged;
     // Batch 2 (U7): the project-wide faders. Pitch % and formant are
     // render settings: the panel writes them to the project and these
@@ -125,8 +120,6 @@ private:
     void setPitchReferenceInternal(int hz, bool notify);
     void refreshModeToggles();
     void refreshSynthesisToggles();
-    void refreshPitchShiftToggles();
-    void setPitchShiftEngineInternal(PitchShiftEngine engine, bool notify);
     void refreshVocoderToggleAvailability();
     void refreshRenderDeviceRow();
     void showRenderDeviceMenu();
@@ -164,31 +157,14 @@ private:
     RadioButton chromaticToggle;
     RadioButton scaleToggle;
 
-    // How an edited region is rendered. Only one of these is resynthesis in
-    // the analysis/resynthesis sense - the model turns a spectrum back into a
-    // signal, while PSOLA never leaves the time domain and emits the original
-    // samples, windowed and repositioned. Hence "Rendering" as the umbrella
-    // and the asymmetric labels.
-    //
-    // Not ranked by quality: neither is better everywhere. The model wins on
-    // large pitch moves, PSOLA returns untouched audio bit for bit. The member
-    // names track the enum, the button text is what the user reads.
+    // How an edited region is rendered: the two neural vocoders, one
+    // radio each, PC-NSF-HiFiGAN first (batch 7). The member names track
+    // the enum, the button text is what the user reads. The batch 4
+    // pitch-shift radio group that used to sit under these is gone with
+    // the routes it served; the DSP stage itself stays dormant in the
+    // synthesizer.
     RadioButton vocoderEngineToggle;
-    RadioButton psolaEngineToggle;
-    // Batch 6: the SiFi-GAN (Plan B) engine, on its own row under the
-    // pair above - the member name tracks the enum, like the others.
     RadioButton siFiEngineToggle;
-
-    // Batch 4: the pitch-shift stage's algorithm, under its own
-    // caption below the engine radios. The button texts are the
-    // algorithms' proper names and are deliberately not localised;
-    // only the caption above them is. PSOLA appears in both groups on
-    // purpose: up there it names the classic rendering path, here it
-    // names the pitch-shift algorithm every path starts from.
-    juce::Label pitchShiftLabel;
-    RadioButton psolaShiftToggle;
-    RadioButton rubberBandShiftToggle;
-    RadioButton signalsmithShiftToggle;
 
     juce::Label renderDeviceLabel;
     ComboSelectionButton renderDeviceButton;
@@ -228,7 +204,6 @@ private:
     bool timelineSnapCycle = false;
     double uiBrightnessPercent = 100.0;
     SynthesisEngineType synthesisEngine = defaultSynthesisEngineType();
-    PitchShiftEngine pitchShiftEngine = PitchShiftEngine::Psola;
     AiResynthesisSupport aiSupport = AiResynthesisSupport::Accelerated;
 
     juce::StringArray renderDeviceNames;
