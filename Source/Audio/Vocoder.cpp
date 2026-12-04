@@ -45,8 +45,12 @@ namespace
 
 Vocoder::Vocoder()
 {
-#if PITCHNET_LOGGING_ENABLED
-  // Open log file in platform-appropriate logs directory
+  // Open log file in platform-appropriate logs directory. Like the
+  // SiFi-GAN vocoder's, this session log is always on, in every build
+  // configuration: it is the field-diagnosis record for this engine
+  // (PITCHNET_VOCODER_TRACE adds the per-inference lines), and gating
+  // it on PITCHNET_LOGGING_ENABLED left release-configured builds with
+  // no vocoder log at all.
   auto logPath = PlatformPaths::getLogFile("vocoder_" +
                                            AppLogger::getSessionId() + ".txt");
   logFile = std::make_unique<std::ofstream>(
@@ -58,9 +62,10 @@ Vocoder::Vocoder()
     auto time = std::chrono::system_clock::to_time_t(now);
     *logFile << "\n========== Vocoder Session Started at " << std::ctime(&time)
              << " ==========\n";
+    *logFile << "FlexaTune version: "
+             << AppLogger::getAppVersion().toStdString() << "\n";
     logFile->flush();
   }
-#endif
 
 #ifdef HAVE_ONNXRUNTIME
   // Initialize ONNX Runtime environment. Without a loaded runtime any Ort::
@@ -186,7 +191,6 @@ Vocoder::~Vocoder()
 
 void Vocoder::log(const std::string &message)
 {
-#if PITCHNET_LOGGING_ENABLED
 #if JUCE_DEBUG
   DBG("[Vocoder] " + juce::String(message));
 #endif
@@ -210,9 +214,6 @@ void Vocoder::log(const std::string &message)
              << std::setw(3) << ms.count() << " | " << message << "\n";
     logFile->flush();
   }
-#else
-  (void)message;
-#endif
 }
 
 bool Vocoder::isOnnxRuntimeAvailable()
