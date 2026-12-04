@@ -29,7 +29,6 @@ set(PITCHNET_TEST_SOURCES
     PluginStateArchiveTests.cpp
     ProjectModificationRangeTests.cpp
     PublishGateTests.cpp
-    OriginalPitchResidualTests.cpp
     AraArchiveIdentityTests.cpp
     SynthesisEngineShareTests.cpp
     TimelineCoordinateTests.cpp

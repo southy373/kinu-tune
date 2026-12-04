@@ -33,15 +33,15 @@ void controllersSharingAPreferenceSeeTheSameEngine() {
   CHECK(rendersTheCanvas.getSynthesisEngineType() == SynthesisEngineType::Vocoder);
 
   // The editor writes through its bound controller; the renderer reads it.
-  boundToEditor.setSynthesisEngineType(SynthesisEngineType::Psola);
-  CHECK(rendersTheCanvas.getSynthesisEngineType() == SynthesisEngineType::Psola);
-  CHECK(shared->value.load() == SynthesisEngineType::Psola);
+  boundToEditor.setSynthesisEngineType(SynthesisEngineType::SiFiGAN);
+  CHECK(rendersTheCanvas.getSynthesisEngineType() == SynthesisEngineType::SiFiGAN);
+  CHECK(shared->value.load() == SynthesisEngineType::SiFiGAN);
 
   // A controller created after the switch (a modification rendered in the
   // background) starts on the chosen engine, not on the default.
   EditorController createdLater(false);
   createdLater.shareSynthesisEngine(shared);
-  CHECK(createdLater.getSynthesisEngineType() == SynthesisEngineType::Psola);
+  CHECK(createdLater.getSynthesisEngineType() == SynthesisEngineType::SiFiGAN);
 
   // And back again, from the renderer's side this time.
   rendersTheCanvas.setSynthesisEngineType(SynthesisEngineType::Vocoder);
@@ -53,9 +53,9 @@ void unsharedControllersKeepTheirOwnSetting() {
   // The standalone app owns its single controller; nothing is shared there.
   EditorController own(false);
   EditorController stranger(false);
-  own.setSynthesisEngineType(SynthesisEngineType::Psola);
+  own.setSynthesisEngineType(SynthesisEngineType::SiFiGAN);
   stranger.setSynthesisEngineType(SynthesisEngineType::Vocoder);
-  CHECK(own.getSynthesisEngineType() == SynthesisEngineType::Psola);
+  CHECK(own.getSynthesisEngineType() == SynthesisEngineType::SiFiGAN);
   CHECK(stranger.getSynthesisEngineType() == SynthesisEngineType::Vocoder);
 }
 
