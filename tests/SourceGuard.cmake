@@ -21,6 +21,13 @@
 # The check reads one line at a time. A call through a member pointer, or one
 # split across lines, is not caught; dev-rules.md asks not to write them.
 
+# This script runs standalone (ctest invokes cmake -P on it), so no parent
+# project sets its CMake policies: without a baseline, policy-gated syntax
+# (IN_LIST, if() argument evaluation) depends on the running CMake's
+# defaults for unset policies and the check breaks differently per CMake
+# version. Pin the same minimum the project itself requires.
+cmake_minimum_required(VERSION 3.22)
+
 if(NOT SOURCE_DIR OR NOT RULE)
     message(FATAL_ERROR "SourceGuard: pass -DSOURCE_DIR=<repo>/Source -DRULE=<rule>")
 endif()
