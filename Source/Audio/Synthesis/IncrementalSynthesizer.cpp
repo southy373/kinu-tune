@@ -1029,7 +1029,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     return;
   }
 
-  if (useSiFi &&
+  if (!useSiFi &&
       audioData.originalWaveform.getNumSamples() == 0 &&
       audioData.waveform.getNumSamples() == 0) {
     if (onComplete)
