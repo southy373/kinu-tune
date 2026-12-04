@@ -1293,10 +1293,10 @@ void EditorController::segmentIntoNotes(Project &targetProject,
                           juce::String(gameDetector ? (gameDetector->isLoaded() ? "true" : "false") : "N/A") + "\n"
                                                                                                                "isDirectory: " +
                           juce::String(gameModelDir.isDirectory() ? "true" : "false") + "\n\n"
-                                                                                        "Required files: encoder.onnx, segmenter.onnx, estimator.onnx, bd2dur.onnx, config.json\n\n";
+                                                                                        "Required files: encoder.onnx, segmenter.onnx, estimator.onnx, bd2dur.onnx, dur2bd.onnx, config.json\n\n";
 
     // List which files exist / missing
-    for (auto *name : {"encoder.onnx", "segmenter.onnx", "estimator.onnx", "bd2dur.onnx", "config.json"})
+    for (auto *name : {"encoder.onnx", "segmenter.onnx", "estimator.onnx", "bd2dur.onnx", "dur2bd.onnx", "config.json"})
     {
       auto f = gameModelDir.getChildFile(name);
       detail += juce::String(name) + ": " + (f.existsAsFile() ? "OK" : "MISSING") + "\n";
