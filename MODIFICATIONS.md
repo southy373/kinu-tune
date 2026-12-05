@@ -15,6 +15,34 @@ The full history of the changes is in the git log of this repository.
 
 ## Summary of changes
 
+### Batch 8 (SiFi-GAN engine removed; length-shortening tail fixed; larger default window)
+
+- **SiFi-GAN engine removed.** The project's own trained model did
+  not reach usable quality on real narration voices (the 0.7.0 trial:
+  unusable on female and projected voices even with no pitch edit),
+  and model development was discontinued, so the engine, its WORLD
+  feature front-end, its model/stats files and its engine radio are
+  deleted. PC-NSF-HiFiGAN is the only resynthesis engine. A saved
+  "SiFiGAN" preference lands on PC-NSF-HiFiGAN, like "PSOLA" did in
+  batch 7. The WORLD library is no longer built; its vendored tree
+  stays in the repository as provenance. The FlexaTune installer
+  deletes the two SiFi-GAN files from the models folder on install,
+  so upgraded installs do not keep them.
+- **Length-shortening tail fixed.** Shortening the global length
+  truncated the published processed buffer at the new end while the
+  host's playback regions kept their original span, and the playback
+  renderer fell back to the raw source past the buffer's end - the
+  original voice played on after the shortened render. Both publish
+  paths now pad the processed buffer with silence out to the latest
+  end of the modification's sibling playback regions, and the padded
+  extension is carried in the changed ranges so the preservation pass
+  cannot refill it from the previous render.
+- **Larger default editor window and a new draw-tool icon.** The
+  default window width grows from 1200 to 1280 (height unchanged at
+  840; the existing display clamp still applies). The pitch-drawing
+  tool's toolbar icon is now a diagonal sign pen.
+- **Version 0.8.0.**
+
 ### Batch 7 (PC-NSF-HiFiGAN and GAME restored; Classic and BigVGAN routes removed)
 
 - **PC-NSF-HiFiGAN is the default resynthesis engine again.** The

@@ -30,6 +30,11 @@ judgement).
   automatically. The sources contain no process execution, no network
   access and no file I/O; they are pure in-memory DSP.
 - Judgement (3-stage): **safe** (stage 1 of 3). No caution items.
+- Removed in batch 8 (2026-12-05): the library is no longer built -
+  its only consumer, the SiFi-GAN front-end, was removed with the
+  SiFi-GAN engine. The vendored tree and this record stay as
+  provenance; the user-facing notice in THIRD_PARTY_NOTICES.txt was
+  removed with the engine.
 
 ## SiFi-GAN model (sifigan_115k_gather.onnx + sifigan_kokoro_stats.json)
 
@@ -51,3 +56,9 @@ judgement).
 - Judgement (3-stage): **safe** (stage 1 of 3) - the project's own
   artifact, produced from the training pipeline recorded in the
   project's notes.
+- Removed in batch 8 (2026-12-05): the model and stats files were
+  deleted from the repository and from packaging, and the FlexaTune
+  installer deletes them from installed models folders. The SiFi-GAN
+  engine they served was removed (the model did not reach usable
+  quality on real narration voices; development discontinued). This
+  record stays as the intake history.
