@@ -2,7 +2,6 @@
 
 #include "../../JuceHeader.h"
 #include "../../Models/Project.h"
-#include "../SiFiGANVocoder.h"
 #include "../SynthesisEngineType.h"
 #include "../Vocoder.h"
 #include "PitchShiftEngine.h"
@@ -23,15 +22,13 @@
  *   voiced frames  → synthesized audio
  *   unvoiced frames → original audio (preserves breathing)
  *
- * Two engines produce that synthesized audio (batch 7). The Vocoder
- * (PC-NSF-HiFiGAN) regenerates the region from its mel spectrogram and
- * the edited F0. SiFi-GAN is the Plan B route to the same span: it takes
- * the edited F0 as data and generates from the original audio's
- * features, with no scratch waveform at all. Everything after the
- * render - blending, splicing, the audio move patches - is identical
- * for both. A selected engine whose model is not loaded fails the
- * render with the reason stored; neither engine ever renders in the
- * other's place.
+ * One engine produces that synthesized audio: the Vocoder
+ * (PC-NSF-HiFiGAN), which regenerates the region from its mel
+ * spectrogram and the edited F0. (Batch 7 had a second engine,
+ * SiFi-GAN, rendering the same span from the original audio's
+ * features; batch 8 removed it, leaving the NSF vocoder as the only
+ * route.) If its model is not loaded the render fails with the reason
+ * stored - there is no other engine to render in its place.
  *
  * The DSP pitch-shift stage below (renderPitchShiftAsync and the three
  * synthesizers it dispatches to) served the Classic engine and the
@@ -48,7 +45,6 @@ public:
   ~IncrementalSynthesizer();
 
   void setVocoder(Vocoder *v) { vocoder = v; }
-  void setSiFiGanVocoder(SiFiGANVocoder *v) { siFiVocoder = v; }
   void setProject(Project *p) { project = p; }
   void setSynthesisEngine(SynthesisEngineType type) { synthesisEngine = type; }
   SynthesisEngineType getSynthesisEngine() const { return synthesisEngine; }
@@ -70,7 +66,7 @@ public:
   bool isSynthesizing() const { return isBusy.load(); }
 
   // Why the most recent engine render failed, when the engine reported
-  // one (both engine gates set it, as do the vocoders' empty results).
+  // one (the engine gate sets it, as does an empty vocoder result).
   // Empty when it did not.
   std::string getLastSynthesisError() const;
 
@@ -114,7 +110,6 @@ private:
   std::string lastSynthesisError;
 
   Vocoder *vocoder = nullptr;
-  SiFiGANVocoder *siFiVocoder = nullptr;
   Project *project = nullptr;
   SynthesisEngineType synthesisEngine = SynthesisEngineType::Vocoder;
   PitchShiftEngine pitchShiftEngine = PitchShiftEngine::Psola;

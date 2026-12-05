@@ -41,11 +41,6 @@ Resources/models/*
 # models under Resources/models/GAME/ stay ignored: CMake downloads
 # them at configure time instead.
 !Resources/models/pc_nsf_hifigan.onnx
-# SiFi-GAN model and stats sidecar (batch 6): the project's own training
-# output, committed like the FCPE model so the release packaging can
-# ship them from the repository.
-!Resources/models/sifigan_115k_gather.onnx
-!Resources/models/sifigan_kokoro_stats.json
 
 tempcalude-*
 .claude

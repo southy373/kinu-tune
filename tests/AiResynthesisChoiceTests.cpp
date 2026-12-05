@@ -2,12 +2,13 @@
 // Part of Kinu Tune, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 
-// The engine radios on the right panel: since batch 7 both engines are AI
-// (PC-NSF-HiFiGAN and SiFi-GAN) and there is no fallback engine. Where AI
-// cannot run at all, both radios disable but the selection is left exactly
-// as saved - it is never moved to the other engine behind the user's back;
-// its renders fail with the reason instead. Where the models run on the CPU
-// only - the Windows release - both stay selectable.
+// The engine radio on the right panel: since batch 8 there is exactly
+// one engine, the PC-NSF-HiFiGAN vocoder (batch 7's second AI engine,
+// SiFi-GAN, was removed), and there is no fallback engine. Where AI
+// cannot run at all, the radio disables but the selection is left
+// exactly as saved - it is never moved behind the user's back; its
+// renders fail with the reason instead. Where the model runs on the
+// CPU only - the Windows release - it stays selectable.
 
 #include "../Source/UI/ParameterPanel.h"
 #include "../Source/Utils/Localization.h"
@@ -44,7 +45,6 @@ struct Panel
     SynthesisEngineType saved;
     int notifications = 0;
     juce::ToggleButton *vocoder = nullptr;
-    juce::ToggleButton *siFi = nullptr;
 
     Panel(SynthesisEngineType fromSettings, AiResynthesisSupport support) : saved(fromSettings)
     {
@@ -56,9 +56,11 @@ struct Panel
         };
         panel.setAiResynthesisSupport(support);
         vocoder = findToggle(panel, TR("param.engine_vocoder"));
-        siFi = findToggle(panel, TR("param.engine_sifigan"));
         CHECK(vocoder != nullptr);
-        CHECK(siFi != nullptr);
+        // Batch 8: the SiFi-GAN radio is gone. TR returns the key itself
+        // for a missing string, so this also pins that the lang entry
+        // went with the engine.
+        CHECK(findToggle(panel, TR("param.engine_sifigan")) == nullptr);
     }
 };
 } // namespace
@@ -68,12 +70,14 @@ int main()
     juce::ScopedJuceInitialiser_GUI gui;
 
     // CPU only (the Windows release): PC-NSF-HiFiGAN is the default and
-    // stays selectable, SiFi-GAN can be picked, and back.
+    // stays selectable. Clicking the one (already active) radio must
+    // not change or re-report anything: the click toggles it off and
+    // the panel puts it straight back.
     {
         Panel p(SynthesisEngineType::Vocoder, AiResynthesisSupport::CpuOnly);
         CHECK(p.vocoder->isEnabled());
-        CHECK(p.siFi->isEnabled());
         CHECK(p.panel.getSynthesisEngine() == SynthesisEngineType::Vocoder);
+        CHECK(p.vocoder->getToggleState());
         CHECK(p.notifications == 0);
         // The usual description plus the CPU note, which must be translated
         // (TR returns the key itself when it is missing).
@@ -81,82 +85,58 @@ int main()
         CHECK(p.vocoder->getTooltip() == TR("tooltip.engine_vocoder") + "\n" +
                                              TR("tooltip.engine_vocoder_cpu_note"));
 
-        click(*p.siFi);
-        CHECK(p.panel.getSynthesisEngine() == SynthesisEngineType::SiFiGAN);
-        CHECK(p.saved == SynthesisEngineType::SiFiGAN);
-        CHECK(p.notifications == 1);
-
         click(*p.vocoder);
         CHECK(p.panel.getSynthesisEngine() == SynthesisEngineType::Vocoder);
         CHECK(p.saved == SynthesisEngineType::Vocoder);
         CHECK(p.vocoder->getToggleState());
-        CHECK(!p.siFi->getToggleState());
-    }
-
-    // Reopened after SiFi-GAN was saved: it stays selected and
-    // PC-NSF-HiFiGAN can still be picked.
-    {
-        Panel p(SynthesisEngineType::SiFiGAN, AiResynthesisSupport::CpuOnly);
-        CHECK(p.panel.getSynthesisEngine() == SynthesisEngineType::SiFiGAN);
         CHECK(p.notifications == 0);
-        click(*p.vocoder);
-        CHECK(p.panel.getSynthesisEngine() == SynthesisEngineType::Vocoder);
-        CHECK(p.saved == SynthesisEngineType::Vocoder);
     }
 
-    // Accelerated (macOS, Windows with DirectML): selectable, plain tooltips.
+    // Accelerated (macOS, Windows with DirectML): selectable, plain tooltip.
     {
         Panel p(SynthesisEngineType::Vocoder, AiResynthesisSupport::Accelerated);
         CHECK(p.vocoder->isEnabled());
-        CHECK(p.siFi->isEnabled());
         CHECK(p.panel.getSynthesisEngine() == SynthesisEngineType::Vocoder);
         CHECK(p.notifications == 0);
         CHECK(p.vocoder->getTooltip() == TR("tooltip.engine_vocoder"));
-        CHECK(p.siFi->getTooltip() == TR("tooltip.engine_sifigan"));
     }
 
-    // Unavailable (ONNX Runtime not loaded, Linux): both radios disable,
-    // and the saved selection is kept as it is - batch 7 has no Classic to
-    // move it to, and moving it to the other AI engine would be the silent
-    // substitution the batch removed. Nothing is reported, so nothing is
-    // re-saved either.
+    // Unavailable (ONNX Runtime not loaded, Linux): the radio disables,
+    // and the saved selection is kept as it is - there is no other
+    // engine to move it to, and moving it would be the silent
+    // substitution the no-fallback rule removed. Nothing is reported,
+    // so nothing is re-saved either.
     {
         Panel p(SynthesisEngineType::Vocoder, AiResynthesisSupport::Unavailable);
         CHECK(!p.vocoder->isEnabled());
-        CHECK(!p.siFi->isEnabled());
         CHECK(p.panel.getSynthesisEngine() == SynthesisEngineType::Vocoder);
         CHECK(p.vocoder->getToggleState());
         CHECK(p.saved == SynthesisEngineType::Vocoder);
         CHECK(p.notifications == 0);
         CHECK(p.vocoder->getTooltip() == TR("tooltip.engine_vocoder_unavailable"));
-        CHECK(p.siFi->getTooltip() == TR("tooltip.engine_sifigan_unavailable"));
 
-        // Clicking a disabled option changes nothing.
-        click(*p.siFi);
+        // Clicking the disabled option changes nothing.
+        click(*p.vocoder);
         CHECK(p.panel.getSynthesisEngine() == SynthesisEngineType::Vocoder);
+        CHECK(p.vocoder->getToggleState());
         CHECK(p.notifications == 0);
     }
 
-    // A saved SiFi-GAN choice under Unavailable is kept the same way.
-    {
-        Panel p(SynthesisEngineType::SiFiGAN, AiResynthesisSupport::Unavailable);
-        CHECK(p.panel.getSynthesisEngine() == SynthesisEngineType::SiFiGAN);
-        CHECK(p.siFi->getToggleState());
-        CHECK(p.saved == SynthesisEngineType::SiFiGAN);
-        CHECK(p.notifications == 0);
-    }
-
-    // Settings migration (batch 7): values saved by older versions land on
-    // a live engine. "PSOLA" (the removed Classic route) and "Vocoder"
-    // both mean PC-NSF-HiFiGAN; "SiFiGAN" is unchanged; the fresh-install
-    // default is PC-NSF-HiFiGAN.
+    // Settings migration: values saved by older versions land on the
+    // one live engine. "PSOLA" (the Classic route removed in batch 7)
+    // and "SiFiGAN" (removed in batch 8) both mean PC-NSF-HiFiGAN now;
+    // the fresh-install default is PC-NSF-HiFiGAN.
     CHECK(stringToSynthesisEngineType("PSOLA") == SynthesisEngineType::Vocoder);
     CHECK(stringToSynthesisEngineType("Vocoder") == SynthesisEngineType::Vocoder);
-    CHECK(stringToSynthesisEngineType("SiFiGAN") == SynthesisEngineType::SiFiGAN);
+    CHECK(stringToSynthesisEngineType("SiFiGAN") == SynthesisEngineType::Vocoder);
     CHECK(synthesisEngineTypeForSavedPreference(
               stringToSynthesisEngineType("PSOLA")) == SynthesisEngineType::Vocoder);
     CHECK(synthesisEngineTypeForSavedPreference(
-              stringToSynthesisEngineType("SiFiGAN")) == SynthesisEngineType::SiFiGAN);
+              stringToSynthesisEngineType("SiFiGAN")) == SynthesisEngineType::Vocoder);
+    CHECK(synthesisEngineTypeForSavedPreference(
+              SynthesisEngineType::Vocoder) == SynthesisEngineType::Vocoder);
+    CHECK(juce::String(synthesisEngineTypeToString(
+              SynthesisEngineType::Vocoder)) == "Vocoder");
     CHECK(defaultSynthesisEngineType() == SynthesisEngineType::Vocoder);
 
     std::printf("AiResynthesisChoiceTests passed\n");

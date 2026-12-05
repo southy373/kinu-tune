@@ -35,7 +35,6 @@ EditorController::EditorController(bool enableAudioDevice)
   rmvpePitchDetector = std::make_unique<RMVPEPitchDetector>();
   gameDetector = std::make_unique<GAMEDetector>();
   vocoder = std::make_unique<Vocoder>();
-  siFiVocoder = std::make_unique<SiFiGANVocoder>();
   incrementalSynth = std::make_unique<IncrementalSynthesizer>();
   playbackController = std::make_unique<PlaybackController>();
 
@@ -46,7 +45,6 @@ EditorController::EditorController(bool enableAudioDevice)
   gameModelDir = PlatformPaths::getModelSubDir("GAME", "encoder.onnx");
 
   incrementalSynth->setVocoder(vocoder.get());
-  incrementalSynth->setSiFiGanVocoder(siFiVocoder.get());
   incrementalSynth->setSynthesisEngine(getSynthesisEngineType());
   incrementalSynth->setPitchShiftEngine(getPitchShiftEngine());
   if (audioEngine)
@@ -110,9 +108,6 @@ void EditorController::requestShutdown()
     incrementalSynth->cancel();
   if (vocoder)
     vocoder->requestShutdown();
-
-  if (siFiVocoder)
-    siFiVocoder->requestShutdown();
 }
 
 EditorController::~EditorController()
@@ -590,20 +585,6 @@ void EditorController::setHostAudioAsync(
         }); });
 }
 
-bool EditorController::ensureSiFiGanLoaded()
-{
-  if (!siFiVocoder)
-    return false;
-  if (siFiVocoder->isLoaded())
-    return true;
-
-  auto modelPath = PlatformPaths::getSiFiGanModelFile();
-  auto statsPath = PlatformPaths::getSiFiGanStatsFile();
-  if (!modelPath.existsAsFile() || !statsPath.existsAsFile())
-    return false;
-  return siFiVocoder->loadModel(modelPath, statsPath);
-}
-
 void EditorController::resynthesizeIncrementalAsync(
     Project &project,
     const std::function<void(const juce::String &)> &onProgress,
@@ -644,46 +625,8 @@ void EditorController::resynthesizeIncrementalAsync(
   }
 
   auto &audioData = project.getAudioData();
-  // SiFi-GAN builds its own features and does not read the analysis
-  // mel, so only the F0 is a hard requirement for it.
-  if ((audioData.melSpectrogram.empty() &&
-       getSynthesisEngineType() != SynthesisEngineType::SiFiGAN) ||
-      audioData.f0.empty())
+  if (audioData.melSpectrogram.empty() || audioData.f0.empty())
   {
-    if (onComplete)
-      onComplete(false);
-    return;
-  }
-  if (getSynthesisEngineType() == SynthesisEngineType::SiFiGAN &&
-      !ensureSiFiGanLoaded())
-  {
-    // No silent fallback (user directive, 2026-11-15): a SiFi-GAN
-    // selection whose model cannot be loaded fails the render instead
-    // of rendering through another engine. The reason goes to the
-    // synthesizer's stored error, which the UI shows as the render
-    // failure detail (MainComponent::showRenderStatus); the
-    // synthesizer's own gate would fail the render too, but this
-    // earlier stop keeps the reason specific to the load attempt.
-    std::string reason =
-        siFiVocoder ? siFiVocoder->getLastError() : std::string();
-    if (reason.empty())
-    {
-      if (!PlatformPaths::getSiFiGanModelFile().existsAsFile())
-        reason = "model file not found: " +
-                 PlatformPaths::getSiFiGanModelFile()
-                     .getFullPathName()
-                     .toStdString();
-      else if (!PlatformPaths::getSiFiGanStatsFile().existsAsFile())
-        reason = "stats file not found: " +
-                 PlatformPaths::getSiFiGanStatsFile()
-                     .getFullPathName()
-                     .toStdString();
-    }
-    synth->setLastSynthesisError(
-        "SiFi-GAN is selected but its model is not loaded" +
-        (reason.empty() ? std::string() : ": " + reason));
-    LOG("resynthesize: SiFi-GAN selected but its model is not loaded; "
-        "the render fails instead of falling back to another engine");
     if (onComplete)
       onComplete(false);
     return;
@@ -698,10 +641,10 @@ void EditorController::resynthesizeIncrementalAsync(
     if (!modelPath.exists() || !vocoder->loadModel(modelPath))
     {
       // No silent fallback (user directive, 2026-11-15; extended to the
-      // NSF vocoder in batch 7, mirroring the SiFi-GAN gate above): a
-      // PC-NSF-HiFiGAN selection whose model cannot be loaded fails the
-      // render instead of rendering through another engine, with the
-      // reason stored where the UI shows it.
+      // NSF vocoder in batch 7, when it became an engine in its own
+      // right): a PC-NSF-HiFiGAN selection whose model cannot be loaded
+      // fails the render instead of rendering through another engine,
+      // with the reason stored where the UI shows it.
       const std::string reason =
           modelPath.exists()
               ? "model failed to load: " +
@@ -737,7 +680,6 @@ void EditorController::resynthesizeIncrementalAsync(
 
   synth->setProject(&project);
   synth->setVocoder(vocoder.get());
-  synth->setSiFiGanVocoder(siFiVocoder.get());
   synth->setSynthesisEngine(getSynthesisEngineType());
   pendingRerun.store(false);
 
@@ -1143,25 +1085,6 @@ void EditorController::analyzeAudio(
         return;
       }
     }
-  }
-
-  // SiFi-GAN is an optional route, but unlike the Vocoder
-  // engine above a missing model never aborts the analysis: analysis
-  // does not depend on SiFi-GAN, and the failure surfaces at render
-  // time instead (no silent fallback), so here it is only logged.
-  if (getSynthesisEngineType() == SynthesisEngineType::SiFiGAN &&
-      PlatformPaths::getSiFiGanModelFile().existsAsFile() &&
-      !ensureSiFiGanLoaded())
-  {
-    LOG("analyzeAudio: SiFi-GAN model present but could not be loaded "
-        "(stats file " +
-        juce::String(PlatformPaths::getSiFiGanStatsFile().existsAsFile()
-                         ? "present"
-                         : "MISSING") +
-        ", vocoder error: " +
-        (siFiVocoder ? juce::String(siFiVocoder->getLastError())
-                     : juce::String("no vocoder")) +
-        "); renders with SiFi-GAN selected will fail with this reason");
   }
 
   if (shuttingDown.load())

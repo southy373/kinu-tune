@@ -45,12 +45,12 @@ namespace
 
 Vocoder::Vocoder()
 {
-  // Open log file in platform-appropriate logs directory. Like the
-  // SiFi-GAN vocoder's, this session log is always on, in every build
-  // configuration: it is the field-diagnosis record for this engine
-  // (PITCHNET_VOCODER_TRACE adds the per-inference lines), and gating
-  // it on PITCHNET_LOGGING_ENABLED left release-configured builds with
-  // no vocoder log at all.
+  // Open log file in platform-appropriate logs directory. This
+  // session log is always on, in every build configuration: it is the
+  // field-diagnosis record for this engine (PITCHNET_VOCODER_TRACE
+  // adds the per-inference lines), and gating it on
+  // PITCHNET_LOGGING_ENABLED left release-configured builds with no
+  // vocoder log at all (batch 7).
   auto logPath = PlatformPaths::getLogFile("vocoder_" +
                                            AppLogger::getSessionId() + ".txt");
   logFile = std::make_unique<std::ofstream>(

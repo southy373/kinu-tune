@@ -5,17 +5,20 @@
 #include <atomic>
 
 /**
- * Engines available for resynthesising edited regions. Both are neural
- * vocoders; batch 7 removed the Classic (PSOLA) engine and the BigVGAN
- * route, so there is no non-AI engine left to fall back to - an engine
- * whose model cannot load fails its renders with the reason shown,
- * never a substitute engine (the 0.6.1 no-silent-fallback rule, now
- * covering both engines).
+ * Engines available for resynthesising edited regions. Since batch 8
+ * there is exactly one: the PC-NSF-HiFiGAN neural vocoder. Batch 7
+ * removed the Classic (PSOLA) engine and the BigVGAN route; batch 8
+ * removed the SiFi-GAN engine (the project's own trained model did not
+ * reach usable quality on real narration voices, and model development
+ * was discontinued). With a single engine there is nothing to fall back
+ * to - if its model cannot load, renders fail with the reason shown,
+ * never a substitute engine (the 0.6.1 no-silent-fallback rule). The
+ * enum and the settings plumbing around it stay, so saved preferences
+ * keep a defined migration path (see the string conversion below).
  */
 enum class SynthesisEngineType
 {
     Vocoder = 0,   // PC-NSF-HiFiGAN neural vocoder (mel + F0 -> waveform)
-    SiFiGAN        // SiFi-GAN neural vocoder (source features + edited F0 -> waveform), the Plan B route
 };
 
 /**
@@ -28,12 +31,12 @@ enum class SynthesisEngineType
 SynthesisEngineType defaultSynthesisEngineType();
 
 /**
- * Apply policy when restoring an engine preference. Batch 7: the saved
- * choice is kept as it is - there is no fallback engine to move it to,
- * and a choice whose model cannot load fails visibly at render time
- * instead. Kept as the single place saved values pass through, so the
- * string conversion's migration (a saved "PSOLA" lands on the vocoder)
- * and any future policy meet in one spot.
+ * Apply policy when restoring an engine preference. The saved choice is
+ * kept as it is - there is no fallback engine to move it to, and a
+ * choice whose model cannot load fails visibly at render time instead.
+ * Kept as the single place saved values pass through, so the string
+ * conversion's migrations (a saved "PSOLA" or "SiFiGAN" lands on the
+ * vocoder) and any future policy meet in one spot.
  */
 SynthesisEngineType synthesisEngineTypeForSavedPreference(SynthesisEngineType type);
 
@@ -51,18 +54,18 @@ enum class AiResynthesisSupport
 /**
  * - macOS: Accelerated (Core ML).
  * - Windows: Unavailable when the bundled ONNX Runtime cannot be loaded,
- *   or when neither the PC-NSF-HiFiGAN model nor the SiFi-GAN model pair
- *   is in the models folder; Accelerated when a DirectML build finds
- *   DirectML and a hardware adapter; CpuOnly otherwise. The Windows
- *   release build enables DirectML with a bundled runtime, and the
- *   vocoders fall back to the CPU where DirectML cannot run, so the user
- *   may pick an AI engine there too.
+ *   or when the PC-NSF-HiFiGAN model is not in the models folder;
+ *   Accelerated when a DirectML build finds DirectML and a hardware
+ *   adapter; CpuOnly otherwise. The Windows release build enables
+ *   DirectML with a bundled runtime, and the vocoder falls back to the
+ *   CPU where DirectML cannot run, so the user may pick the AI engine
+ *   there too.
  * - Linux, and any build without ONNX Runtime: Unavailable.
  *
  * Kept next to defaultSynthesisEngineType() so the two answers are decided in
  * one place. ParameterPanel::setAiResynthesisSupport is the only place this
  * answer reaches the engine choice; since batch 7 it only enables or
- * disables the radios - it never moves a selection to another engine.
+ * disables the radio - it never moves a selection to another engine.
  */
 AiResynthesisSupport getAiResynthesisSupport();
 
@@ -91,7 +94,6 @@ inline const char* synthesisEngineTypeToString(SynthesisEngineType type)
     switch (type)
     {
         case SynthesisEngineType::Vocoder: return "Vocoder";
-        case SynthesisEngineType::SiFiGAN: return "SiFiGAN";
         default:                           return "Vocoder";
     }
 }
@@ -101,14 +103,16 @@ inline const char* synthesisEngineTypeToString(SynthesisEngineType type)
  */
 inline SynthesisEngineType stringToSynthesisEngineType(const juce::String& str)
 {
-    // Settings migration (batch 7): the Classic engine is gone, so a
+    // Settings migrations: the Classic engine is gone (batch 7), so a
     // "PSOLA" value saved by an older version lands on the PC-NSF-HiFiGAN
-    // vocoder - the first engine - rather than erroring or sticking.
+    // vocoder rather than erroring or sticking; the SiFi-GAN engine is
+    // gone too (batch 8), so a saved "SiFiGAN" lands on the vocoder the
+    // same way - it is the only engine left.
     if (str == "PSOLA")
         return SynthesisEngineType::Vocoder;
     if (str == "Vocoder")
         return SynthesisEngineType::Vocoder;
     if (str == "SiFiGAN")
-        return SynthesisEngineType::SiFiGAN;
+        return SynthesisEngineType::Vocoder;
     return defaultSynthesisEngineType();
 }

@@ -35,8 +35,6 @@ constexpr int kLanguageRowHeight = 26;          // language selector row
 
 constexpr int kSynthesisCardHeight =
     kInnerPadY + kSectionLabelHeight + kSectionLabelGap + kRadioRowHeight + kRowGap +
-    // Batch 6: the SiFi-GAN engine radio gets its own row under the first.
-    kRadioRowHeight + kRowGap +
     kRenderStatusRowHeight + kInnerPadY;
 
 // The inference device row is optional: it adds itself, leading gap included,
@@ -278,7 +276,7 @@ ParameterPanel::ParameterPanel()
 
     for (auto* radio : { &chromaticToggle, &scaleToggle,
                          &beatsTimelineToggle, &timeTimelineToggle,
-                         &vocoderEngineToggle, &siFiEngineToggle })
+                         &vocoderEngineToggle })
     {
         addAndMakeVisible(radio);
         radio->setClickingTogglesState(true);
@@ -505,13 +503,11 @@ void ParameterPanel::resized()
     synthesisSectionLabel.setBounds(bounds.removeFromTop(kSectionLabelHeight));
     bounds.removeFromTop(kSectionLabelGap);
 
-    // Batch 7: the two engine radios stack full-width, PC-NSF-HiFiGAN
-    // first - the stacked rows the SiFi-GAN radio and the (now removed)
-    // pitch-shift group already used, so each label gets the whole card
-    // width instead of a negotiated share of one row.
+    // Batch 7: the engine radio takes the full card width, the
+    // stacked-row layout the (now removed) pitch-shift group already
+    // used, so its label gets the whole card width instead of a
+    // negotiated share of one row.
     vocoderEngineToggle.setBounds(bounds.removeFromTop(kRadioRowHeight));
-    bounds.removeFromTop(kRowGap);
-    siFiEngineToggle.setBounds(bounds.removeFromTop(kRadioRowHeight));
 
     bounds.removeFromTop(kRowGap);
     renderStatusLabel.setBounds(bounds.removeFromTop(kRenderStatusRowHeight));
@@ -727,18 +723,13 @@ void ParameterPanel::buttonClicked(juce::Button* button)
         return;
     }
 
-    if (button == &vocoderEngineToggle || button == &siFiEngineToggle)
+    if (button == &vocoderEngineToggle)
     {
-        auto picked = synthesisEngine;
-        if (button == &vocoderEngineToggle && vocoderEngineToggle.getToggleState())
-            picked = SynthesisEngineType::Vocoder;
-        else if (button == &siFiEngineToggle && siFiEngineToggle.getToggleState())
-            picked = SynthesisEngineType::SiFiGAN;
-
-        // Clicking the active one toggles it off; put it back rather than
-        // leaving the group with nothing selected.
-        if (picked != synthesisEngine)
-            setSynthesisEngineInternal(picked, true);
+        // The one engine radio: clicking it toggles it off, so put it
+        // back rather than leaving nothing selected.
+        if (vocoderEngineToggle.getToggleState() &&
+            synthesisEngine != SynthesisEngineType::Vocoder)
+            setSynthesisEngineInternal(SynthesisEngineType::Vocoder, true);
         else
             refreshSynthesisToggles();
         return;
@@ -809,7 +800,6 @@ void ParameterPanel::refreshLocalisedText()
     scaleToggle.setButtonText(TR("param.scale"));
 
     vocoderEngineToggle.setButtonText(TR("param.engine_vocoder"));
-    siFiEngineToggle.setButtonText(TR("param.engine_sifigan"));
     refreshVocoderToggleAvailability();
 
     renderDeviceLabel.setText(TR("param.device"), juce::dontSendNotification);
@@ -1022,12 +1012,12 @@ void ParameterPanel::setSynthesisEngine(SynthesisEngineType type)
 
 void ParameterPanel::setSynthesisEngineInternal(SynthesisEngineType type, bool notify)
 {
-    // Batch 7: the selection is taken as asked, even when AI support is
-    // Unavailable and both radios are disabled. Until batch 6.1 an
+    // Batch 7: the selection is taken as asked, even when AI support
+    // is Unavailable and the radio is disabled. Until batch 6.1 an
     // unavailable AI choice was moved to Classic here; there is no
-    // Classic any more, and moving the choice to the other AI engine
-    // would be the silent substitution the user ruled out - the
-    // selection stays, and its renders fail with the reason shown.
+    // Classic any more, and silently substituting another engine is
+    // what the user ruled out - the selection stays, and its renders
+    // fail with the reason shown.
     synthesisEngine = type;
     refreshSynthesisToggles();
 
@@ -1039,8 +1029,6 @@ void ParameterPanel::refreshSynthesisToggles()
 {
     vocoderEngineToggle.setToggleState(synthesisEngine == SynthesisEngineType::Vocoder,
                                        juce::dontSendNotification);
-    siFiEngineToggle.setToggleState(synthesisEngine == SynthesisEngineType::SiFiGAN,
-                                    juce::dontSendNotification);
     refreshRenderDeviceRow();
 }
 
@@ -1053,25 +1041,20 @@ void ParameterPanel::setAiResynthesisSupport(AiResynthesisSupport support)
 void ParameterPanel::refreshVocoderToggleAvailability()
 {
     vocoderEngineToggle.setEnabled(aiSupport != AiResynthesisSupport::Unavailable);
-    siFiEngineToggle.setEnabled(aiSupport != AiResynthesisSupport::Unavailable);
     // Tooltips still show on a disabled component, so the greyed-out option
     // explains itself on hover; a CPU-only one adds why renders are slow.
     if (aiSupport == AiResynthesisSupport::Unavailable)
     {
         vocoderEngineToggle.setTooltip(TR("tooltip.engine_vocoder_unavailable"));
-        siFiEngineToggle.setTooltip(TR("tooltip.engine_sifigan_unavailable"));
     }
     else if (aiSupport == AiResynthesisSupport::CpuOnly)
     {
         vocoderEngineToggle.setTooltip(TR("tooltip.engine_vocoder") + "\n" +
                                        TR("tooltip.engine_vocoder_cpu_note"));
-        siFiEngineToggle.setTooltip(TR("tooltip.engine_sifigan") + "\n" +
-                                    TR("tooltip.engine_vocoder_cpu_note"));
     }
     else
     {
         vocoderEngineToggle.setTooltip(TR("tooltip.engine_vocoder"));
-        siFiEngineToggle.setTooltip(TR("tooltip.engine_sifigan"));
     }
 }
 
@@ -1087,9 +1070,7 @@ void ParameterPanel::setRenderStatus(RenderStatus status,
 
 void ParameterPanel::refreshRenderStatusText()
 {
-    const auto engineName = TR(renderStatusEngine == SynthesisEngineType::SiFiGAN
-                                   ? "param.engine_sifigan"
-                                   : "param.engine_vocoder");
+    const auto engineName = TR("param.engine_vocoder");
     const char* key = "status.render_none";
     switch (renderStatus)
     {

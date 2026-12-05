@@ -134,12 +134,12 @@ const WindowsGpuCapabilities &getWindowsGpuCapabilities()
 } // namespace
 
 #ifndef KINU_ENABLE_AI_RESYNTHESIS
-// FlexaTune build (batch 7): the PC-NSF-HiFiGAN vocoder (CC BY-NC-SA 4.0)
-// ships with the installer again and is the first engine and the default;
-// SiFi-GAN is the second engine. The Classic (PSOLA) engine and the
-// BigVGAN route are gone, so no policy here moves a selection to another
-// engine: a selection whose model cannot load fails its renders with the
-// reason shown (the 0.6.1 no-silent-fallback rule).
+// FlexaTune build: the PC-NSF-HiFiGAN vocoder (CC BY-NC-SA 4.0) ships
+// with the installer and is the only resynthesis engine (batch 8 removed
+// SiFi-GAN; batch 7 had already removed the Classic engine and the
+// BigVGAN route). No policy here moves a selection to another engine: a
+// selection whose model cannot load fails its renders with the reason
+// shown (the 0.6.1 no-silent-fallback rule).
 SynthesisEngineType defaultSynthesisEngineType()
 {
   return SynthesisEngineType::Vocoder;
@@ -151,8 +151,8 @@ synthesisEngineTypeForSavedPreference(SynthesisEngineType type)
   // Kept as-is: with no fallback engine left, moving a saved AI choice
   // anywhere would be a silent substitution. A choice this machine
   // cannot run stays selected and fails visibly at render time; the
-  // string conversion has already migrated a saved "PSOLA" to the
-  // vocoder.
+  // string conversion has already migrated saved "PSOLA" and "SiFiGAN"
+  // values to the vocoder.
   return type;
 }
 
@@ -162,17 +162,13 @@ AiResynthesisSupport getAiResynthesisSupport()
   if (!OnnxRuntime::isAvailable())
     return AiResynthesisSupport::Unavailable;
 
-  // The AI engines are offered when at least one of them can actually
-  // load: PC-NSF-HiFiGAN, or SiFi-GAN (model and stats sidecar - the
-  // vocoder refuses one without the other). Until batch 6 only the
-  // BigVGAN file counted, so a SiFi-GAN-only install was told AI was
-  // unavailable and the panel moved a SiFi-GAN selection to Classic.
+  // The AI engine is offered when it can actually load: the
+  // PC-NSF-HiFiGAN model in the models folder. (Until batch 6 only the
+  // BigVGAN file counted; batch 7 also counted the SiFi-GAN model pair,
+  // which batch 8 removed again.)
   const bool nsfPresent =
       PlatformPaths::getVocoderModelFile().existsAsFile();
-  const bool siFiPresent =
-      PlatformPaths::getSiFiGanModelFile().existsAsFile() &&
-      PlatformPaths::getSiFiGanStatsFile().existsAsFile();
-  if (!nsfPresent && !siFiPresent)
+  if (!nsfPresent)
     return AiResynthesisSupport::Unavailable;
 
 #if defined(_WIN32) && defined(USE_DIRECTML)

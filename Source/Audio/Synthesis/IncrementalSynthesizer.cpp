@@ -964,36 +964,20 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     return;
   }
 
-  // The two engines are mutually exclusive: a selection runs its own
-  // engine or fails. In 0.6.0 the dispatch ignored the selection, so on
-  // any machine with the BigVGAN model loaded a SiFi-GAN selection
-  // silently rendered through BigVGAN and the SiFi-GAN route never ran
-  // (batch 6.1); batch 7 removed the BigVGAN route and the Classic
-  // engine, and the same exclusivity now guards both remaining engines.
-  const bool siFiSelected = synthesisEngine == SynthesisEngineType::SiFiGAN;
-  const bool useSiFi = siFiSelected && siFiVocoder != nullptr &&
-                       siFiVocoder->isLoaded();
-
-  // No silent fallback (user directive, 2026-11-15): a SiFi-GAN
-  // selection whose model cannot run fails the render, with the reason
-  // stored where the UI reads it (EditorController::getLastSynthesisError,
-  // shown as the render failure detail). It must not quietly render
-  // through the NSF vocoder instead.
-  if (siFiSelected && !useSiFi) {
-    const std::string reason =
-        siFiVocoder ? siFiVocoder->getLastError() : std::string();
-    setLastSynthesisError(
-        "SiFi-GAN is selected but its model is not loaded" +
-        (reason.empty() ? std::string() : ": " + reason));
-    if (onComplete)
-      onComplete(false);
-    return;
-  }
-
-  // The same gate for the PC-NSF-HiFiGAN vocoder (batch 7): selected but
-  // not loaded fails the render with the reason, never a SiFi-GAN
-  // render in its place. The vocoder keeps no error string, so the
-  // reason names the model file the load needed.
+  // The one engine runs or the render fails: there is no second engine
+  // to substitute. (In 0.6.0 the dispatch ignored the selection, so a
+  // SiFi-GAN selection silently rendered through BigVGAN and the
+  // selected route never ran - batch 6.1 made the dispatch exclusive,
+  // batch 7 extended the same gate to the NSF vocoder when it became
+  // the default, and batch 8 removed SiFi-GAN, leaving this gate as
+  // the only one.)
+  //
+  // No silent fallback (user directive, 2026-11-15): the
+  // PC-NSF-HiFiGAN vocoder selected but not loaded fails the render
+  // with the reason stored where the UI reads it
+  // (EditorController::getLastSynthesisError, shown as the render
+  // failure detail). The vocoder keeps no error string, so the reason
+  // names the model file the load needed.
   const bool nsfSelected = synthesisEngine == SynthesisEngineType::Vocoder;
   const bool useNsf = nsfSelected && vocoder != nullptr && vocoder->isLoaded();
   if (nsfSelected && !useNsf) {
@@ -1013,24 +997,20 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     return;
   }
 
-  if (!project || (!useSiFi && !vocoder)) {
+  if (!project || !vocoder) {
     if (onComplete)
       onComplete(false);
     return;
   }
 
   auto &audioData = project->getAudioData();
-  // SiFi-GAN builds its own features from the waveform and the F0, so
-  // it does not need the analysis mel the vocoder reads.
-  if ((audioData.melSpectrogram.empty() && !useSiFi) ||
-      audioData.f0.empty()) {
+  if (audioData.melSpectrogram.empty() || audioData.f0.empty()) {
     if (onComplete)
       onComplete(false);
     return;
   }
 
-  if (!useSiFi &&
-      audioData.originalWaveform.getNumSamples() == 0 &&
+  if (audioData.originalWaveform.getNumSamples() == 0 &&
       audioData.waveform.getNumSamples() == 0) {
     if (onComplete)
       onComplete(false);
@@ -1120,8 +1100,7 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
     if (commitText.isEmpty())
       commitText = "(none)";
 
-    LOG(juce::String("synthesizeRegion: engine=") +
-        (useSiFi ? "SiFi-GAN" : "PC-NSF-HiFiGAN") +
+    LOG(juce::String("synthesizeRegion: engine=PC-NSF-HiFiGAN") +
         "  noteAnchors=" + (hasDirtyNoteAnchors ? "yes" : "NO") +
         "  dirtyNotes=" + juce::String(dirtyNoteCount) +
         "  f0Dirty=[" + juce::String(f0DirtyStart) + "," +
@@ -1470,42 +1449,39 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   // formant behaviour is unchanged.
   const bool hasProjectWideEdit = project->hasProjectWideEdit();
 
-  // Mel is the NSF vocoder's input and is not cheap to copy, so the
-  // SiFi-GAN path skips building it entirely: it rebuilds its own
-  // features from the waveform instead.
+  // Mel is the NSF vocoder's input. Build the render range's mel
+  // from the analysis mel, retimed to the edited note layout.
   std::vector<std::vector<float>> melRange;
-  if (!useSiFi) {
-    // Frames past the analysis mel (a stretched tail) start from the
-    // last analysis frame; the timing pass and the gap bridging below
-    // overwrite everything a note covers or connects.
-    const int melFrames = static_cast<int>(audioData.melSpectrogram.size());
-    if (melFrames > 0) {
-      melRange.resize(static_cast<size_t>(endFrame - startFrame));
-      for (int frame = startFrame; frame < endFrame; ++frame)
-        melRange[static_cast<size_t>(frame - startFrame)] =
-            audioData.melSpectrogram[static_cast<size_t>(
-                std::min(frame, melFrames - 1))];
-    }
-    applyNoteTimingToMel(*project, startFrame, endFrame, melRange);
-    // Batch 3: bridge the mel across the gaps between retimed notes
-    // with the same (bridged) source map the render range is built
-    // from, so the NSF vocoder does not jump between unrelated source
-    // frames at a join either.
-    if (!melRange.empty()) {
-      const auto gapMap = buildSourceFrameMap(startFrame, endFrame);
-      const auto covered =
-          computeTimingCoveredMask(*project, startFrame, endFrame);
-      for (size_t i = 0; i < melRange.size() && i < gapMap.size(); ++i)
-        if (!covered[i])
-          melRange[i] =
-              interpolateMelFrame(audioData.melSpectrogram, gapMap[i]);
-    }
+  // Frames past the analysis mel (a stretched tail) start from the
+  // last analysis frame; the timing pass and the gap bridging below
+  // overwrite everything a note covers or connects.
+  const int melFrames = static_cast<int>(audioData.melSpectrogram.size());
+  if (melFrames > 0) {
+    melRange.resize(static_cast<size_t>(endFrame - startFrame));
+    for (int frame = startFrame; frame < endFrame; ++frame)
+      melRange[static_cast<size_t>(frame - startFrame)] =
+          audioData.melSpectrogram[static_cast<size_t>(
+              std::min(frame, melFrames - 1))];
+  }
+  applyNoteTimingToMel(*project, startFrame, endFrame, melRange);
+  // Batch 3: bridge the mel across the gaps between retimed notes
+  // with the same (bridged) source map the render range is built
+  // from, so the NSF vocoder does not jump between unrelated source
+  // frames at a join either.
+  if (!melRange.empty()) {
+    const auto gapMap = buildSourceFrameMap(startFrame, endFrame);
+    const auto covered =
+        computeTimingCoveredMask(*project, startFrame, endFrame);
+    for (size_t i = 0; i < melRange.size() && i < gapMap.size(); ++i)
+      if (!covered[i])
+        melRange[i] =
+            interpolateMelFrame(audioData.melSpectrogram, gapMap[i]);
+  }
 
-    if (melRange.empty()) {
-      if (onComplete)
-        onComplete(false);
-      return;
-    }
+  if (melRange.empty()) {
+    if (onComplete)
+      onComplete(false);
+    return;
   }
 
   if (onProgress)
@@ -1525,8 +1501,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
   auto capturedProject = project;
 
 
-  // Everything past the render is engine-agnostic: both paths hand back the
-  // same span of samples and share this callback verbatim.
+  // Everything past the render is shared: the vocoder hands back the
+  // span of samples for the render range and this callback commits it.
   auto onRendered =
       [this, capturedCancelFlag, capturedProject, capturedStartFrame,
        capturedEndFrame, hopSize, currentJobId, onComplete,
@@ -2240,66 +2216,8 @@ void IncrementalSynthesizer::synthesizeRegion(ProgressCallback onProgress,
         }).detach();
       };
 
-  if (useSiFi) {
-    // Plan B: the edited pitch reaches SiFi-GAN as data, not audio.
-    // The vocoder rebuilds the source features from the original
-    // waveform and the analysed F0 and generates from the edited F0
-    // directly - no scratch pitch-shift render. The source span handed
-    // over carries a few frames of context on each side so a retimed
-    // note reading just outside the render range still finds its
-    // features; the frame map is made relative to that span's first
-    // frame, the grid RenderRequest is defined on.
-    SiFiGANVocoder::RenderRequest request;
-    request.sourceSampleRate = audioData.sampleRate;
-    request.analysisHop = hopSize;
-    request.numOutputFrames = endFrame - startFrame;
-
-    const int padFrames = 4;
-    const int totalSourceFrames =
-        hopSize > 0 ? origWaveform.getNumSamples() / hopSize : 0;
-    const int waveStartFrame = std::max(0, startFrame - padFrames);
-    const int waveEndFrame =
-        std::min(totalSourceFrames, endFrame + padFrames);
-    const int sourceStartSample = waveStartFrame * hopSize;
-    const int sourceEndSample = waveEndFrame * hopSize;
-    if (origWaveform.getNumChannels() > 0 &&
-        sourceEndSample > sourceStartSample) {
-      const float *sourcePtr = origWaveform.getReadPointer(0);
-      request.sourceWaveform.assign(sourcePtr + sourceStartSample,
-                                    sourcePtr + sourceEndSample);
-    }
-
-    const auto &analysisF0 =
-        audioData.denseF0.empty() ? audioData.f0 : audioData.denseF0;
-    const int f0End = std::min(waveEndFrame,
-                               static_cast<int>(analysisF0.size()));
-    if (waveStartFrame < f0End)
-      request.sourceF0.assign(analysisF0.begin() + waveStartFrame,
-                              analysisF0.begin() + f0End);
-    request.targetF0 = adjustedF0Range;
-
-    auto frameMap = buildSourceFrameMap(startFrame, endFrame);
-    for (auto &frame : frameMap)
-      frame -= waveStartFrame;
-    request.sourceFrameMap = std::move(frameMap);
-
-    auto *siFi = siFiVocoder;
-    auto *synth = this;
-    siFi->inferFromWaveformAsync(
-        std::move(request),
-        [siFi, synth, onRendered = std::move(onRendered)](
-            std::vector<float> result) mutable {
-          // An empty SiFi-GAN result fails the whole render; keep the
-          // vocoder's reason so the UI can show it.
-          if (result.empty())
-            synth->setLastSynthesisError(siFi->getLastError());
-          onRendered(std::move(result));
-        },
-        capturedCancelFlag);
-  } else {
-    // The PC-NSF-HiFiGAN vocoder: the gates above have established it
-    // is the selected engine and its model is loaded (useNsf).
-    vocoder->inferAsync(std::move(melRange), std::move(adjustedF0Range),
-                        std::move(onRendered));
-  }
+  // The PC-NSF-HiFiGAN vocoder: the gate above has established it is
+  // the selected engine and its model is loaded (useNsf).
+  vocoder->inferAsync(std::move(melRange), std::move(adjustedF0Range),
+                      std::move(onRendered));
 }

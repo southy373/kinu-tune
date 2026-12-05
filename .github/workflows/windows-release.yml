@@ -84,12 +84,6 @@ jobs:
           foreach ($f in "fcpe.onnx", "cent_table.bin", "mel_filterbank.bin") {
             Copy-Item "Resources/models/$f" "$name/models/"
           }
-          # SiFi-GAN (Plan B) model and its stats sidecar, committed in
-          # the repository like the FCPE model (batch 6); the plug-in
-          # offers the SiFi-GAN engine only when both are present.
-          foreach ($f in "sifigan_115k_gather.onnx", "sifigan_kokoro_stats.json") {
-            Copy-Item "Resources/models/$f" "$name/models/"
-          }
           # PC-NSF-HiFiGAN vocoder model, committed in the repository
           # like the FCPE model (batch 7); it is the default engine, so
           # the package is incomplete without it. The installer copies

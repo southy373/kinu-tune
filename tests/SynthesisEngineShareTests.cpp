@@ -2,7 +2,7 @@
 // Part of Kinu Tune, a modified version of PitchNet. Licensed under the GNU
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 //
-// The rendering engine (AI Resynthesis / Classic) in the plug-in.
+// The rendering engine setting in the plug-in.
 //
 // The plug-in keeps several EditorControllers and binds the editor to one of
 // them. Switching the engine in the editor used to reach that one controller
@@ -10,6 +10,13 @@
 // default engine. Now they all share one SynthesisEnginePreference, and a
 // switch re-renders the notes that carry edits (Project::markEditedNotesDirty),
 // since the audio on hand was made by the previous engine.
+//
+// Since batch 8 there is exactly one engine (PC-NSF-HiFiGAN), so the sharing
+// tests below can no longer watch a value change hands; they pin the plumbing
+// itself - a write through one controller is the shared store's value and
+// every other shared controller reads it back, including one created later -
+// and that a legacy saved value ("SiFiGAN") arrives at the shared store
+// already migrated to the one engine.
 
 #include "../Source/Audio/EditorController.h"
 #include "../Source/Models/Project.h"
@@ -32,19 +39,24 @@ void controllersSharingAPreferenceSeeTheSameEngine() {
   CHECK(boundToEditor.getSynthesisEngineType() == SynthesisEngineType::Vocoder);
   CHECK(rendersTheCanvas.getSynthesisEngineType() == SynthesisEngineType::Vocoder);
 
-  // The editor writes through its bound controller; the renderer reads it.
-  boundToEditor.setSynthesisEngineType(SynthesisEngineType::SiFiGAN);
-  CHECK(rendersTheCanvas.getSynthesisEngineType() == SynthesisEngineType::SiFiGAN);
-  CHECK(shared->value.load() == SynthesisEngineType::SiFiGAN);
+  // The editor writes through its bound controller; the write lands in
+  // the shared store and the renderer reads the same value back.
+  boundToEditor.setSynthesisEngineType(SynthesisEngineType::Vocoder);
+  CHECK(shared->value.load() == SynthesisEngineType::Vocoder);
+  CHECK(rendersTheCanvas.getSynthesisEngineType() == SynthesisEngineType::Vocoder);
 
-  // A controller created after the switch (a modification rendered in the
-  // background) starts on the chosen engine, not on the default.
+  // A controller created later (a modification rendered in the
+  // background) reads the shared store once it shares it, not a private
+  // default of its own.
   EditorController createdLater(false);
   createdLater.shareSynthesisEngine(shared);
-  CHECK(createdLater.getSynthesisEngineType() == SynthesisEngineType::SiFiGAN);
+  CHECK(createdLater.getSynthesisEngineType() == shared->value.load());
 
-  // And back again, from the renderer's side this time.
-  rendersTheCanvas.setSynthesisEngineType(SynthesisEngineType::Vocoder);
+  // A write from the renderer's side is equally visible to the editor's
+  // controller: there is one store, not one setting per controller.
+  rendersTheCanvas.setSynthesisEngineType(
+      stringToSynthesisEngineType("SiFiGAN")); // migrates to Vocoder
+  CHECK(shared->value.load() == SynthesisEngineType::Vocoder);
   CHECK(boundToEditor.getSynthesisEngineType() == SynthesisEngineType::Vocoder);
   CHECK(createdLater.getSynthesisEngineType() == SynthesisEngineType::Vocoder);
 }
@@ -53,10 +65,18 @@ void unsharedControllersKeepTheirOwnSetting() {
   // The standalone app owns its single controller; nothing is shared there.
   EditorController own(false);
   EditorController stranger(false);
-  own.setSynthesisEngineType(SynthesisEngineType::SiFiGAN);
+  own.setSynthesisEngineType(stringToSynthesisEngineType("SiFiGAN"));
   stranger.setSynthesisEngineType(SynthesisEngineType::Vocoder);
-  CHECK(own.getSynthesisEngineType() == SynthesisEngineType::SiFiGAN);
+  CHECK(own.getSynthesisEngineType() == SynthesisEngineType::Vocoder);
   CHECK(stranger.getSynthesisEngineType() == SynthesisEngineType::Vocoder);
+
+  // Neither write touches a shared store elsewhere.
+  auto shared = std::make_shared<SynthesisEnginePreference>();
+  EditorController sharedOne(false);
+  sharedOne.shareSynthesisEngine(shared);
+  own.setSynthesisEngineType(SynthesisEngineType::Vocoder);
+  CHECK(sharedOne.getSynthesisEngineType() == SynthesisEngineType::Vocoder);
+  CHECK(shared->value.load() == SynthesisEngineType::Vocoder);
 }
 
 Project projectWithF0(int frames) {

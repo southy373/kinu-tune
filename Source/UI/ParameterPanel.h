@@ -157,14 +157,14 @@ private:
     RadioButton chromaticToggle;
     RadioButton scaleToggle;
 
-    // How an edited region is rendered: the two neural vocoders, one
-    // radio each, PC-NSF-HiFiGAN first (batch 7). The member names track
-    // the enum, the button text is what the user reads. The batch 4
-    // pitch-shift radio group that used to sit under these is gone with
-    // the routes it served; the DSP stage itself stays dormant in the
-    // synthesizer.
+    // How an edited region is rendered: the one neural vocoder,
+    // PC-NSF-HiFiGAN (batch 7 added it as the first of two engines;
+    // batch 8 removed the second, leaving this single radio). The
+    // member name tracks the enum, the button text is what the user
+    // reads. The batch 4 pitch-shift radio group that used to sit
+    // under these is gone with the routes it served; the DSP stage
+    // itself stays dormant in the synthesizer.
     RadioButton vocoderEngineToggle;
-    RadioButton siFiEngineToggle;
 
     juce::Label renderDeviceLabel;
     ComboSelectionButton renderDeviceButton;

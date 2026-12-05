@@ -3,43 +3,33 @@
 // Affero General Public License, version 3. See LICENSE and MODIFICATIONS.md.
 
 // Loads the models FlexaTune ships and checks, with numbers, that pitch
-// detection and both resynthesis engines work on the platform this runs on.
+// detection and the resynthesis engine work on the platform this runs
+// on. Since batch 8 there is exactly one engine, PC-NSF-HiFiGAN.
 //
 // A two-second harmonic tone at 220 Hz (A3, MIDI 57) goes through:
 //   1. FCPE          the pitch detector must report 220 Hz
 //   2. PC-NSF-HiFiGAN
-//                    when its model is in the models folder, the default
-//                    engine fed the tone's analysis mel and F0 must
-//                    regenerate the tone at 220 Hz (measured with FCPE)
-//   3. SiFi-GAN      when its model is in the models folder, the second
-//                    engine generating from an edited F0 must sound at that
-//                    F0 (220 Hz as-is, 440 Hz an octave up)
-//   4. NSF no-fallback
-//                    when PC-NSF-HiFiGAN is the selected engine but its
-//                    model is missing at the resolved location while
-//                    SiFi-GAN's is present AND loaded, a render through
-//                    EditorController must FAIL with a PC-NSF-HiFiGAN
-//                    error and must not call SiFi-GAN (batch 7: the
-//                    0.6.1 no-silent-fallback rule, extended to the NSF
-//                    engine when it became the default)
-//   5. Dispatch      with BOTH models present at the resolved locations:
-//                    a Vocoder render loads PC-NSF-HiFiGAN and runs
-//                    through it, then a SiFi-GAN render runs through
-//                    SiFi-GAN only (the configuration 0.6.0 got wrong,
-//                    one level up)
-//   6. Synth gates   the synthesizer itself, without the controller's
-//                    load attempt in front of it, in both directions:
-//                    (a) SiFi-GAN selected, SiFi-GAN unloaded, NSF loaded
-//                    -> fail with a SiFi-GAN error, NSF not called;
-//                    (b) Vocoder selected, NSF unloaded, SiFi-GAN loaded
-//                    -> fail with a PC-NSF-HiFiGAN error, SiFi-GAN not
-//                    called
+//                    when its model is in the models folder, the engine
+//                    fed the tone's analysis mel and F0 must regenerate
+//                    the tone at 220 Hz (measured with FCPE)
+//   3. NSF no-fallback
+//                    when the model is missing at the resolved location,
+//                    a render through EditorController must FAIL with a
+//                    PC-NSF-HiFiGAN error (the 0.6.1 no-silent-fallback
+//                    rule: with one engine there is nothing to fall back
+//                    to, so the failure is the behaviour)
+//   4. Dispatch      with the model present at the resolved location, a
+//                    Vocoder render loads PC-NSF-HiFiGAN and runs
+//                    through it (the configuration 0.6.0 got wrong, one
+//                    level up)
+//   5. Synth gate    the synthesizer itself, without the controller's
+//                    load attempt in front of it: Vocoder selected but
+//                    never loaded -> fail with a PC-NSF-HiFiGAN error
 //
 // argv[1] is the models folder (Resources/models).
 
 #include "../Source/Audio/EditorController.h"
 #include "../Source/Audio/FCPEPitchDetector.h"
-#include "../Source/Audio/SiFiGANVocoder.h"
 #include "../Source/Audio/Synthesis/IncrementalSynthesizer.h"
 #include "../Source/Audio/SynthesisEngineType.h"
 #include "../Source/Audio/Vocoder.h"
@@ -136,11 +126,11 @@ float measureHz(FCPEPitchDetector &fcpe, const std::vector<float> &audio, int sa
     return voicedMedianHz(f0);
 }
 
-// How many inference runs a vocoder's session log records. SiFi-GAN
-// logs one "infer [N frames]" line per inference and flushes it; the
-// NSF vocoder logs its lines under its trace switch (enabled in main).
-// Counting the lines added across a render tells which engine actually
-// ran - the same evidence the 0.6.0 field diagnosis was made from.
+// How many inference runs the vocoder's session log records. The NSF
+// vocoder logs its lines under its trace switch (enabled in main).
+// Counting the lines added across a render tells whether the engine
+// actually ran - the same evidence the 0.6.0 field diagnosis was made
+// from.
 int countInferLines(const juce::String &logFileName, const juce::String &marker)
 {
     const auto file = PlatformPaths::getLogFile(logFileName);
@@ -170,12 +160,6 @@ int nsfInferCount()
            countInferLines(fileName, "Vocoder chunked infer [");
 }
 
-int siFiInferCount()
-{
-    return countInferLines("sifigan_" + AppLogger::getSessionId() + ".txt",
-                           "SiFi-GAN infer [");
-}
-
 // The tone as an analysed project with one dirty edited note, as the
 // controller render stages below need it.
 void fillToneProject(Project &project, const std::vector<float> &tone)
@@ -203,7 +187,7 @@ void fillToneProject(Project &project, const std::vector<float> &tone)
     // before any engine runs.
     audio.basePitch.assign(static_cast<size_t>(frames), 57.0f);
     audio.deltaPitch.assign(static_cast<size_t>(frames), 0.0f);
-    // The engines' gates ask for a non-empty analysis mel; the renders
+    // The engine gate asks for a non-empty analysis mel; the renders
     // themselves build what they need, so the content is not read. 128
     // bins, the count the NSF vocoder's mel carries.
     audio.melSpectrogram.assign(static_cast<size_t>(frames),
@@ -332,232 +316,95 @@ int main(int argc, char **argv)
         std::printf("PC-NSF-HiFiGAN: model not in the models folder, stage skipped\n");
     }
 
-    // 3. SiFi-GAN (the second engine), when its model and stats sidecar
-    //    are in the models folder: the tone generated from its own pitch
-    //    measures at 220 Hz, and the same tone generated from an edited
-    //    F0 an octave up measures at 440 Hz - the pitch arrives as data,
-    //    so no pitch-shifted input is involved in either render.
-    const auto siFiModel = models.getChildFile("sifigan_115k_gather.onnx");
-    const auto siFiStats = models.getChildFile("sifigan_kokoro_stats.json");
-    if (siFiModel.existsAsFile() && siFiStats.existsAsFile())
-    {
-        SiFiGANVocoder siFi;
-        CHECK(siFi.loadModel(siFiModel, siFiStats));
-
-        SiFiGANVocoder::RenderRequest request;
-        request.sourceWaveform = tone;
-        request.sourceSampleRate = kSampleRate;
-        request.analysisHop = HOP_SIZE;
-        request.numOutputFrames = static_cast<int>(tone.size()) / HOP_SIZE;
-        const int trackFrames = request.numOutputFrames + 2;
-        request.sourceF0.assign(static_cast<size_t>(trackFrames),
-                                static_cast<float>(kSourceHz));
-        request.targetF0.assign(static_cast<size_t>(trackFrames),
-                                static_cast<float>(kSourceHz));
-
-        // The render length is the output frame count converted onto
-        // the 24k/120 grid, which is fractional in analysis frames, so
-        // the result can fall short of the exact sample count by up to
-        // one SiFi frame (120 samples at 24k, 221 at 44.1k) plus
-        // resampler edge rounding. The synthesizer's contract allows a
-        // short render - it pads the difference from the original - so
-        // the check allows the same.
-        const auto expectedSamples =
-            static_cast<size_t>(request.numOutputFrames * HOP_SIZE);
-        const auto lengthOk = [expectedSamples](size_t rendered)
-        {
-            return rendered <= expectedSamples &&
-                   expectedSamples - rendered <= 256;
-        };
-
-        const auto samePitch = siFi.inferSync(request);
-        const float sameHz = measureHz(fcpe, samePitch, kSampleRate);
-        std::printf("SiFi-GAN 1.0x: %zu samples (expected %zu), peak %.3f, %.1f Hz (expected %.1f)\n",
-                    samePitch.size(), expectedSamples,
-                    peak(samePitch), sameHz, kSourceHz);
-        CHECK(lengthOk(samePitch.size()));
-        CHECK(peak(samePitch) > 0.01f);
-        CHECK(withinPercent(sameHz, kSourceHz, kTolerancePercent));
-
-        request.targetF0.assign(static_cast<size_t>(trackFrames),
-                                static_cast<float>(2.0 * kSourceHz));
-        const auto octaveUp = siFi.inferSync(request);
-        const float octaveHz = measureHz(fcpe, octaveUp, kSampleRate);
-        std::printf("SiFi-GAN 2.0x: %zu samples, peak %.3f, %.1f Hz (expected %.1f)\n",
-                    octaveUp.size(), peak(octaveUp), octaveHz, 2.0 * kSourceHz);
-        CHECK(lengthOk(octaveUp.size()));
-        CHECK(peak(octaveUp) > 0.01f);
-        CHECK(withinPercent(octaveHz, 2.0 * kSourceHz, kTolerancePercent));
-    }
-    else
-    {
-        std::printf("SiFi-GAN: model not in the models folder, stage skipped\n");
-    }
-
-    // 4. PC-NSF-HiFiGAN selected but its model missing at the resolved
-    //    location, SiFi-GAN present AND loaded: the render must FAIL
-    //    with a PC-NSF-HiFiGAN error, and SiFi-GAN must not be called
-    //    (batch 7: no silent fallback between the two AI engines either).
-    //    The controller resolves models through PlatformPaths, so the
-    //    stage keys off the RESOLVED locations, not the argv folder.
-    if (!PlatformPaths::getVocoderModelFile().existsAsFile() &&
-        PlatformPaths::getSiFiGanModelFile().existsAsFile())
+    // 3. PC-NSF-HiFiGAN's model missing at the resolved location: the
+    //    render must FAIL with a PC-NSF-HiFiGAN error. Since batch 8 it
+    //    is the only engine, so there is nothing a broken install could
+    //    silently fall back to - the failure IS the behaviour the
+    //    no-silent-fallback rule asks for. The controller resolves
+    //    models through PlatformPaths, so the stage keys off the
+    //    RESOLVED location, not the argv folder.
+    if (!PlatformPaths::getVocoderModelFile().existsAsFile())
     {
         EditorController controller(false);
-
-        // The real-install state: SiFi-GAN's model is loaded, as any
-        // earlier SiFi-GAN use leaves it. Loading it explicitly here is
-        // what makes this stage the dangerous configuration - a loaded,
-        // working substitute one branch away - rather than the
-        // nothing-loaded case.
-        auto *siFi = controller.getSiFiGanVocoder();
-        CHECK(siFi != nullptr);
-        CHECK(siFi->loadModel(PlatformPaths::getSiFiGanModelFile(),
-                              PlatformPaths::getSiFiGanStatsFile()));
-
         controller.setSynthesisEngineType(SynthesisEngineType::Vocoder);
 
         Project project;
         fillToneProject(project, tone);
 
-        const int siFiBefore = siFiInferCount();
         const bool succeeded = runControllerRender(controller, project);
         const auto error = controller.getLastSynthesisError();
-        std::printf("NSF no-fallback: succeeded %d, synth error '%s', "
-                    "SiFi-GAN infers during render %d\n",
-                    succeeded ? 1 : 0, error.c_str(),
-                    siFiInferCount() - siFiBefore);
+        std::printf("NSF no-fallback: succeeded %d, synth error '%s'\n",
+                    succeeded ? 1 : 0, error.c_str());
         CHECK(!succeeded);
         CHECK(error.find("PC-NSF-HiFiGAN") != std::string::npos);
-        CHECK(siFiInferCount() == siFiBefore);
     }
     else
     {
-        std::printf("NSF no-fallback: needs PC-NSF-HiFiGAN missing and "
-                    "SiFi-GAN present at the resolved model locations, "
-                    "stage skipped\n");
+        std::printf("NSF no-fallback: needs PC-NSF-HiFiGAN missing at "
+                    "the resolved model location, stage skipped\n");
     }
 
-    // 5. BOTH models present at the resolved locations: a Vocoder render
-    //    loads PC-NSF-HiFiGAN and runs through it; then, with SiFi-GAN
-    //    selected, the render must run through SiFi-GAN and must not
-    //    call PC-NSF-HiFiGAN. This is the exact configuration of a real
-    //    install - the one 0.6.0 silently routed to the wrong engine.
-    if (PlatformPaths::getVocoderModelFile().existsAsFile() &&
-        PlatformPaths::getSiFiGanModelFile().existsAsFile())
+    // 4. The model present at the resolved location: a Vocoder render
+    //    loads PC-NSF-HiFiGAN and runs through it. This is the exact
+    //    configuration of a real install - the one 0.6.0 silently
+    //    routed to the wrong engine.
+    if (PlatformPaths::getVocoderModelFile().existsAsFile())
     {
         EditorController controller(false);
 
         Project project;
         fillToneProject(project, tone);
 
-        // Warm-up: a PC-NSF-HiFiGAN (Vocoder engine) render, which is
-        // what loads the NSF model on a real machine.
         controller.setSynthesisEngineType(SynthesisEngineType::Vocoder);
-        const int nsfWarmBefore = nsfInferCount();
-        CHECK(runControllerRender(controller, project));
-        CHECK(controller.getVocoder() != nullptr &&
-              controller.getVocoder()->isLoaded());
-        CHECK(nsfInferCount() > nsfWarmBefore);
-
-        controller.setSynthesisEngineType(SynthesisEngineType::SiFiGAN);
-        // The warm-up render consumed the dirty marks; the note's edit
-        // still reaches the audio, so this re-marks it for the SiFi-GAN
-        // render.
-        CHECK(project.markEditedNotesDirty() > 0);
-
         const int nsfBefore = nsfInferCount();
-        const int siFiBefore = siFiInferCount();
         const bool succeeded = runControllerRender(controller, project);
         std::printf("Dispatch: succeeded %d, synth error '%s', "
-                    "SiFi-GAN infers %d, PC-NSF-HiFiGAN infers %d\n",
+                    "PC-NSF-HiFiGAN infers %d\n",
                     succeeded ? 1 : 0,
                     controller.getLastSynthesisError().c_str(),
-                    siFiInferCount() - siFiBefore,
                     nsfInferCount() - nsfBefore);
         CHECK(succeeded);
-        CHECK(controller.getSiFiGanVocoder() != nullptr &&
-              controller.getSiFiGanVocoder()->isLoaded());
-        CHECK(siFiInferCount() > siFiBefore);
-        CHECK(nsfInferCount() == nsfBefore);
+        CHECK(controller.getVocoder() != nullptr &&
+              controller.getVocoder()->isLoaded());
+        CHECK(nsfInferCount() > nsfBefore);
     }
     else
     {
-        std::printf("Dispatch: needs PC-NSF-HiFiGAN and SiFi-GAN present "
-                    "at the resolved model locations, stage skipped\n");
+        std::printf("Dispatch: needs PC-NSF-HiFiGAN present at the "
+                    "resolved model location, stage skipped\n");
     }
 
-    // 6. The synthesizer's own gates, without the controller in front of
-    //    them, in both directions: the selected engine unloaded, the
-    //    other one loaded. Each render must fail with the SELECTED
-    //    engine's error and the loaded engine must not be called -
-    //    render paths that reach the synthesizer without the
-    //    controller's load attempt are covered by these gates.
-    if (PlatformPaths::getVocoderModelFile().existsAsFile() &&
-        PlatformPaths::getSiFiGanModelFile().existsAsFile())
+    // 5. The synthesizer's own gate, without the controller in front
+    //    of it: the engine selected but its vocoder never loaded. The
+    //    render must fail with a PC-NSF-HiFiGAN error - render paths
+    //    that reach the synthesizer without the controller's load
+    //    attempt are covered by this gate.
+    if (PlatformPaths::getVocoderModelFile().existsAsFile())
     {
-        // (a) SiFi-GAN selected and unloaded, NSF loaded.
-        {
-            Vocoder vocoder;
-            CHECK(vocoder.loadModel(PlatformPaths::getVocoderModelFile()));
-            SiFiGANVocoder siFi; // never loaded
+        Vocoder vocoder; // never loaded
 
-            Project project;
-            fillToneProject(project, tone);
+        Project project;
+        fillToneProject(project, tone);
 
-            IncrementalSynthesizer synth;
-            synth.setProject(&project);
-            synth.setVocoder(&vocoder);
-            synth.setSiFiGanVocoder(&siFi);
-            synth.setSynthesisEngine(SynthesisEngineType::SiFiGAN);
+        IncrementalSynthesizer synth;
+        synth.setProject(&project);
+        synth.setVocoder(&vocoder);
+        synth.setSynthesisEngine(SynthesisEngineType::Vocoder);
 
-            const int nsfBefore = nsfInferCount();
-            const bool succeeded = runSynthRender(synth);
-            const auto error = synth.getLastSynthesisError();
-            std::printf("Synth gate (SiFi selected): succeeded %d, error "
-                        "'%s', PC-NSF-HiFiGAN infers during render %d\n",
-                        succeeded ? 1 : 0, error.c_str(),
-                        nsfInferCount() - nsfBefore);
-            CHECK(!succeeded);
-            CHECK(error.find("SiFi-GAN") != std::string::npos);
-            CHECK(nsfInferCount() == nsfBefore);
-        }
-
-        // (b) Vocoder selected and unloaded, SiFi-GAN loaded.
-        {
-            Vocoder vocoder; // never loaded
-            SiFiGANVocoder siFi;
-            CHECK(siFi.loadModel(PlatformPaths::getSiFiGanModelFile(),
-                                 PlatformPaths::getSiFiGanStatsFile()));
-
-            Project project;
-            fillToneProject(project, tone);
-
-            IncrementalSynthesizer synth;
-            synth.setProject(&project);
-            synth.setVocoder(&vocoder);
-            synth.setSiFiGanVocoder(&siFi);
-            synth.setSynthesisEngine(SynthesisEngineType::Vocoder);
-
-            const int siFiBefore = siFiInferCount();
-            const bool succeeded = runSynthRender(synth);
-            const auto error = synth.getLastSynthesisError();
-            std::printf("Synth gate (NSF selected): succeeded %d, error "
-                        "'%s', SiFi-GAN infers during render %d\n",
-                        succeeded ? 1 : 0, error.c_str(),
-                        siFiInferCount() - siFiBefore);
-            CHECK(!succeeded);
-            CHECK(error.find("PC-NSF-HiFiGAN") != std::string::npos);
-            CHECK(siFiInferCount() == siFiBefore);
-        }
+        const bool succeeded = runSynthRender(synth);
+        const auto error = synth.getLastSynthesisError();
+        std::printf("Synth gate (NSF selected, unloaded): succeeded %d, "
+                    "error '%s'\n",
+                    succeeded ? 1 : 0, error.c_str());
+        CHECK(!succeeded);
+        CHECK(error.find("PC-NSF-HiFiGAN") != std::string::npos);
     }
     else
     {
-        std::printf("Synth gates: needs PC-NSF-HiFiGAN and SiFi-GAN "
-                    "present at the resolved model locations, stage "
-                    "skipped\n");
+        std::printf("Synth gate: needs PC-NSF-HiFiGAN present at the "
+                    "resolved model location, stage skipped\n");
     }
 
-    std::printf("ModelInferenceTests: FCPE, PC-NSF-HiFiGAN and SiFi-GAN work on this platform\n");
+    std::printf("ModelInferenceTests: FCPE and PC-NSF-HiFiGAN work on this platform\n");
     return 0;
 }

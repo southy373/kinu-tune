@@ -139,9 +139,9 @@ jobs:
       # pitchnet_core, which the VST3 build does not use), so this builds
       # the whole suite, ModelInferenceTests included. That test loads
       # the shipped models with the Windows ONNX Runtime and checks the
-      # numbers: FCPE reports the tone's pitch, the PC-NSF-HiFiGAN
-      # vocoder regenerates it at that pitch, and SiFi-GAN generates it
-      # from the edited F0. See tests/ModelInferenceTests.cpp.
+      # numbers: FCPE reports the tone's pitch and the PC-NSF-HiFiGAN
+      # vocoder regenerates it at that pitch. See
+      # tests/ModelInferenceTests.cpp.
       - name: Build the unit tests
         if: ${{ inputs.check_mode != 'light' }}
         run: cmake --build build --config Release --parallel
