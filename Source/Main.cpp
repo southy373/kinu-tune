@@ -147,7 +147,7 @@ public:
 
   const juce::String getApplicationName() override { return "FlexaTune"; }
 
-  const juce::String getApplicationVersion() override { return "0.7.0"; }
+  const juce::String getApplicationVersion() override { return "0.8.0"; }
 
   bool moreThanOneInstanceAllowed() override { return true; }
 
