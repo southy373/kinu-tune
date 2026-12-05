@@ -244,7 +244,7 @@ PitchNetAudioProcessorEditor::PitchNetAudioProcessorEditor(
   //    smaller saved value (e.g. a transient host-imposed size that
   //    got persisted) falls back to the default request instead of
   //    being re-asserted forever.
-  //  - The plug-in's default request is the raw 1200x840, WITHOUT the
+  //  - The plug-in's default request is the raw 1280x840, WITHOUT the
   //    92%-of-display clamp getDefaultMainViewSize applies: the clamp
   //    is computed against the primary display (the editor is not on
   //    screen yet), so on the user's monitor layout it returned 780

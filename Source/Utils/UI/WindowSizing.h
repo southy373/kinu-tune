@@ -18,7 +18,10 @@ struct Constraints {
 // 930x752). A taller window at the fixed default scales is what puts
 // a clip's segments on screen at open (no automatic fit). The clamp
 // in getDefaultMainViewSize still keeps it inside the display.
-constexpr int kDefaultWidth = 1200;
+// Batch 8: the width grows again, 1200 -> 1280 (the 0.7.0 trial still
+// opened small, ~710x690 in the viewstate log); the height stays 840.
+// Same clamp applies, so small displays are unaffected.
+constexpr int kDefaultWidth = 1280;
 constexpr int kDefaultHeight = 840;
 
 const juce::Displays::Display *getPrimaryDisplay();
