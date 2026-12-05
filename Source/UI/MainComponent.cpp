@@ -17,6 +17,7 @@
 #include "../Utils/OnnxRuntimeLoader.h"
 #include "../Utils/PlatformPaths.h"
 #include "../Utils/SHA256Utils.h"
+#include "../Utils/UI/EditorSizePolicy.h"
 #include "../Utils/UI/WindowSizing.h"
 #include "BinaryData.h"
 #include <algorithm>
@@ -4161,16 +4162,11 @@ void MainComponent::restoreProjectPresentation()
   const int width = project->uiWidth;
   const int height = project->uiHeight;
   pianoRollView.setOverviewVisible(project->thumbnailVisible);
-  if (width <= 0 || height <= 0)
-    return;
   // Batch 5.1 (window-size investigation): the saved size is
   // re-asserted only ONCE per project bind - before that project's
   // editor is first shown. Later presentation restores for the same
   // project (state re-reads, background snapshot pushes) must not
   // yank the frame back to the saved size after the user resized it.
-  if (presentationSizeAsserted)
-    return;
-  presentationSizeAsserted = true;
   // Adoption policy: the saved size is used only when BOTH dimensions
   // meet the minimum (960x600). A smaller saved value - including a
   // deliberately small working size - is NOT adopted; the default
@@ -4179,9 +4175,20 @@ void MainComponent::restoreProjectPresentation()
   // window opens at the default rather than at that size; that is
   // the agreed line - a below-minimum frame leaves the piano roll
   // too little room next to the fixed columns.)
+  // Batch 8.1: a project with NO saved size no longer returns without
+  // acting - it takes the same default assertion as the
+  // below-minimum case. Before, an archive-restored open in Nuendo
+  // kept whatever frame the host had imposed at creation, because
+  // nothing ever pushed the default back (see
+  // ara-window-size-investigation.md).
   const auto constraints = WindowSizing::Constraints();
+  const auto sizeAction = EditorSizePolicy::decideRestoreSizeAction(
+      presentationSizeAsserted, width, height, constraints);
+  if (sizeAction == EditorSizePolicy::RestoreSizeAction::None)
+    return;
+  presentationSizeAsserted = true;
   juce::Point<int> size;
-  if (width >= constraints.minWidth && height >= constraints.minHeight)
+  if (sizeAction == EditorSizePolicy::RestoreSizeAction::AssertSaved)
   {
     size = {width, height};
     if (auto *display = WindowSizing::getDisplayForComponent(this))

@@ -3,6 +3,7 @@
 #include "../Models/Project.h"
 #include "../Utils/AppLogger.h"
 #include "../Utils/Constants.h"
+#include "../Utils/UI/EditorSizePolicy.h"
 #include "../Utils/UI/WindowSizing.h"
 #include "../Undo/ContextUndoAction.h"
 #include "../Undo/PitchUndoManager.h"
@@ -255,10 +256,21 @@ PitchNetAudioProcessorEditor::PitchNetAudioProcessorEditor(
   //    frame below the internal minimum and we silently accepted it.
   const auto sizingConstraints = WindowSizing::Constraints();
   auto size = audioProcessor.getLastEditorSize();
+  // Batch 8.1: the in-memory last size gets the same minimum gate as
+  // the project size (Batch 5.1 gated only the latter). resized()
+  // records whatever frame the host last delivered - including a
+  // host-imposed 710x690 - and without the gate the plug-in itself
+  // re-requested that small frame on the next open in the session.
+  if (!EditorSizePolicy::passesMinimumGate(size.x, size.y, sizingConstraints))
+    size = {0, 0};
   if (auto *project = mainView->getProject();
-      project && project->uiWidth >= sizingConstraints.minWidth &&
-      project->uiHeight >= sizingConstraints.minHeight)
+      project && EditorSizePolicy::passesMinimumGate(
+                     project->uiWidth, project->uiHeight, sizingConstraints))
     size = {project->uiWidth, project->uiHeight};
+  // Whether a saved size was adopted here decides the post-attach
+  // one-shot (requestDefaultSizeReassertionAsync): only an editor
+  // that fell back to the default re-asserts it once it is shown.
+  adoptedSavedSizeAtCreation = size.x > 0 && size.y > 0;
   if (size.x <= 0 || size.y <= 0)
     size = {WindowSizing::kDefaultWidth, WindowSizing::kDefaultHeight};
   setResizeLimits(sizingConstraints.minWidth, sizingConstraints.minHeight,
@@ -1649,6 +1661,7 @@ void PitchNetAudioProcessorEditor::visibilityChanged() {
   if (isVisible()) {
     applyLunaSoftwareRenderer();
     requestMainViewKeyboardFocusAsync();
+    requestDefaultSizeReassertionAsync();
   }
 }
 
@@ -1682,6 +1695,27 @@ void PitchNetAudioProcessorEditor::requestMainViewKeyboardFocusAsync() {
       safeThis->applyLunaSoftwareRenderer();
       safeThis->requestMainViewKeyboardFocus();
     }
+  });
+}
+
+void PitchNetAudioProcessorEditor::requestDefaultSizeReassertionAsync() {
+  // Batch 8.1 (ARA window-size follow-up): Nuendo does not adopt the
+  // creation-time size request for the ARA editor - it delivers its
+  // own frame via onSize after attach (the 0.7.0 log shows the editor
+  // opening at 710x690 against a 1200x840 request and a declared
+  // 960 minimum). When no saved size was adopted at creation, ask
+  // once more now that the editor has been shown: the setSize goes
+  // through the wrapper's childBoundsChanged and becomes a
+  // resizeView request against the now-attached frame. One shot per
+  // editor instance - it never fires again, so it cannot fight the
+  // user's own resizing afterwards.
+  if (adoptedSavedSizeAtCreation || !defaultSizeReassertion.tryClaim())
+    return;
+  juce::Component::SafePointer<PitchNetAudioProcessorEditor> safeThis(this);
+  juce::MessageManager::callAsync([safeThis]() {
+    if (safeThis != nullptr)
+      safeThis->setSize(WindowSizing::kDefaultWidth,
+                        WindowSizing::kDefaultHeight);
   });
 }
 

@@ -3,6 +3,7 @@
 #include <set>
 
 #include "../JuceHeader.h"
+#include "../Utils/UI/EditorSizePolicy.h"
 #include "../UI/IMainView.h"
 #include "../UI/MainViewFactory.h"
 #include <cstddef>
@@ -88,6 +89,9 @@ private:
 
     void requestMainViewKeyboardFocus();
     void requestMainViewKeyboardFocusAsync();
+    // Batch 8.1: one post-attach re-assertion of the default size,
+    // only when creation adopted no saved size (see PluginEditor.cpp).
+    void requestDefaultSizeReassertionAsync();
     void applyLunaSoftwareRenderer();
 
     PitchNetAudioProcessor& audioProcessor;
@@ -122,6 +126,11 @@ private:
     int regionListRefreshCountdown = 0;
 #endif
     bool lunaSoftwareRendererApplied = false;
+    // Batch 8.1 window-size state: whether the creation-time size came
+    // from a saved size (lastEditorSize / project, both minimum-gated),
+    // and the one-shot latch for the post-attach default re-assertion.
+    bool adoptedSavedSizeAtCreation = false;
+    EditorSizePolicy::OneShotAssertion defaultSizeReassertion;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(PitchNetAudioProcessorEditor)
 };
