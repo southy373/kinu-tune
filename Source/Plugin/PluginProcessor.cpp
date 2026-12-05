@@ -213,6 +213,52 @@ bool clearProcessedRegionAudio(PitchNetAudioModification *modification) {
   modification->clearProcessedAudio();
   return cleared;
 }
+
+// Batch 8: pad a processed buffer about to be published so it covers
+// the full span of the modification's playback regions (see
+// extendProcessedBufferToCoverSpan for why an uncovered tail is
+// harmful). The span end is the latest end of ALL sibling regions
+// sharing the modification, not of the one region this render was for:
+// every sibling reads the same buffer, so padding to a shorter
+// sibling's end would leave the longer ones uncovered past it, and the
+// padding must never extend past the longest sibling either - silence
+// there would mute source audio no edit ever covered. Origin and span
+// are tracked in source (modification) samples and converted onto the
+// buffer's own grid, the same conversion the publish paths apply to
+// the origin. When changedRanges is given, the padded extension is
+// recorded in it so the preservation pass leaves the silence alone.
+void padProcessedAudioToSiblingSpan(juce::AudioBuffer<float> &buffer,
+                                    double bufferRate,
+                                    juce::int64 originInSourceSamples,
+                                    double sourceRate,
+                                    PitchNetAudioModification *modification,
+                                    std::vector<SampleRange> *changedRanges) {
+  if (modification == nullptr || bufferRate <= 0.0)
+    return;
+
+  juce::int64 spanEndInSourceSamples = 0;
+  for (auto *region : modification->getPlaybackRegions())
+    if (region != nullptr)
+      spanEndInSourceSamples = std::max(
+          spanEndInSourceSamples, region->getEndInAudioModificationSamples());
+  if (spanEndInSourceSamples <= 0)
+    return;
+
+  const auto toBufferGrid = [sourceRate,
+                             bufferRate](juce::int64 sourceSamples) {
+    return sourceRate > 0.0
+               ? static_cast<juce::int64>(std::llround(
+                     static_cast<double>(sourceSamples) * bufferRate /
+                     sourceRate))
+               : sourceSamples;
+  };
+
+  std::vector<SampleRange> sink;
+  extendProcessedBufferToCoverSpan(
+      buffer, toBufferGrid(originInSourceSamples),
+      toBufferGrid(spanEndInSourceSamples),
+      changedRanges != nullptr ? *changedRanges : sink);
+}
 #endif
 } // namespace
 
@@ -1589,6 +1635,18 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
                                      processedRate / publishSourceRate))
                                : sourceSamples;
                   };
+              // Batch 8: a shortened render leaves the published
+              // buffer shorter than the span the host plays; pad it
+              // with silence out to the sibling regions' span end, and
+              // carry the extension in the changed ranges so the
+              // preservation below cannot refill it with the previous
+              // (longer) render's tail.
+              std::vector<SampleRange> publishChangedRanges =
+                  renderChangedSampleRanges;
+              padProcessedAudioToSiblingSpan(
+                  processedSlice, processedRate,
+                  audioData.modificationOriginSamples, publishSourceRate,
+                  renderModification, &publishChangedRanges);
               if (!renderChangedSampleRanges.empty()) {
                 juce::AudioBuffer<float> previousProcessed;
                 double previousRate = 0.0;
@@ -1601,8 +1659,7 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
                       processedSlice, processedRate,
                       toProcessedGrid(audioData.modificationOriginSamples),
                       previousProcessed, previousRate,
-                      toProcessedGrid(previousStart),
-                      renderChangedSampleRanges);
+                      toProcessedGrid(previousStart), publishChangedRanges);
               }
               ARA_DIAG("publish[render] mod=" + ARA_DIAG_PTR(renderModification) +
                        " key=" + renderRegionKey + " samples=" +
@@ -1612,7 +1669,7 @@ void PitchNetAudioProcessor::requestPluginProjectRender(
                        juce::String(audioData.modificationOriginSamples) +
                        " fp=" + juce::String(araDiagFingerprint(processedSlice), 6) +
                        " changedRanges=" +
-                       juce::String(static_cast<int>(renderChangedSampleRanges.size())));
+                       juce::String(static_cast<int>(publishChangedRanges.size())));
               renderModification->setProcessedAudio(
                   processedSlice, processedRate,
                   audioData.modificationOriginSamples);
@@ -1829,13 +1886,25 @@ void PitchNetAudioProcessor::updateProjectStateFromEditor(
         // window's origin inside the modification (batch 5).
         const auto windowOrigin =
             stateProject.getAudioData().modificationOriginSamples;
+        // Batch 8: publish a padded copy, not the project waveform
+        // itself - the project's waveform keeps its true (possibly
+        // shortened) length; only the published buffer is extended
+        // with silence out to the sibling regions' span end, like the
+        // render-completion publish does.
+        juce::AudioBuffer<float> publishSlice;
+        publishSlice.makeCopyOf(processed);
+        auto *editSource = activeModification->getAudioSource();
+        padProcessedAudioToSiblingSpan(
+            publishSlice, processedRate, windowOrigin,
+            editSource != nullptr ? editSource->getSampleRate() : 0.0,
+            activeModification, nullptr);
         ARA_DIAG("publish[edit] mod=" + ARA_DIAG_PTR(activeModification) +
                  " key=" + activeRegionKey + " samples=" +
-                 juce::String(processed.getNumSamples()) + " rate=" +
+                 juce::String(publishSlice.getNumSamples()) + " rate=" +
                  juce::String(processedRate, 1) +
                  " offset=" + juce::String(windowOrigin) +
-                 " fp=" + juce::String(araDiagFingerprint(processed), 6));
-        activeModification->setProcessedAudio(processed, processedRate,
+                 " fp=" + juce::String(araDiagFingerprint(publishSlice), 6));
+        activeModification->setProcessedAudio(publishSlice, processedRate,
                                               windowOrigin);
 
         // Tell the host the rendered samples changed (ARAPluginDemo pattern).

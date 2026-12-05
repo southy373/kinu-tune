@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -185,4 +186,51 @@ inline void preserveProcessedAudioOutsideRanges(
     for (int ch = 0; ch < channels; ++ch)
       replacement.setSample(ch, dst, previous.getSample(ch, previousSample));
   }
+}
+
+// Batch 8: extend a processed buffer with silence so it covers
+// [bufferStartInModification, spanEndInModification) on its own sample
+// grid, and record the extension in changedRanges. Both span arguments
+// are on the BUFFER's grid (the caller converts from source samples).
+//
+// Synthesis can legitimately publish a buffer SHORTER than the span the
+// host plays: a global length % below 100 truncates the composite at
+// the new, earlier end, while the host's playback regions keep their
+// original span. The playback renderer treats a read position past the
+// end of the processed buffer as "not covered" and falls back to the
+// raw source, so the tail of a shortened clip played the original voice
+// after the shortened render ended. Padding the tail with silence
+// makes the published buffer cover the whole span, so the fallback
+// never fires for it.
+//
+// The extension is appended to changedRanges so
+// preserveProcessedAudioOutsideRanges treats it as changed: without
+// that, the previous (longer) render would be copied into the extension
+// and resurrect exactly the audio the padding exists to silence.
+// Returns true when the buffer grew.
+inline bool extendProcessedBufferToCoverSpan(
+    juce::AudioBuffer<float> &buffer, juce::int64 bufferStartInModification,
+    juce::int64 spanEndInModification,
+    std::vector<SampleRange> &changedRanges) {
+  if (buffer.getNumChannels() <= 0 ||
+      spanEndInModification <= bufferStartInModification)
+    return false;
+
+  const juce::int64 targetLength64 =
+      spanEndInModification - bufferStartInModification;
+  if (targetLength64 <= buffer.getNumSamples())
+    return false;
+
+  const int targetLength = static_cast<int>(std::min<juce::int64>(
+      targetLength64, std::numeric_limits<int>::max()));
+  if (targetLength <= buffer.getNumSamples())
+    return false;
+
+  const int oldLength = buffer.getNumSamples();
+  buffer.setSize(buffer.getNumChannels(), targetLength, true, true);
+  // setSize with clearExtraSpace already zeroes the extension; clear it
+  // explicitly so the silence does not depend on that flag's semantics.
+  buffer.clear(oldLength, targetLength - oldLength);
+  changedRanges.emplace_back(oldLength, targetLength);
+  return true;
 }

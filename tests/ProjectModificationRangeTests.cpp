@@ -318,6 +318,115 @@ void testAnalysisWindowRejectsEmptyUnion() {
   std::cout << "analysis window rejects an empty union: ok\n";
 }
 
+// Batch 8: the length-shortening tail. Synthesis truncates the
+// composite at the new, earlier end when the global length % drops
+// below 100, but the host's playback regions keep their original span,
+// and the playback renderer falls back to the raw source for any read
+// position past the end of the published buffer - so the original voice
+// played on after the shortened render ended. The publish paths pad
+// the buffer with silence out to the sibling regions' span end; these
+// tests pin the padding primitive they share.
+void testPaddingCoversTheFullSpanWithSilence() {
+  const int rendered = 30 * HOP_SIZE; // the shortened render
+  const int span = 40 * HOP_SIZE;     // the span the host still plays
+  auto buffer = makeRamp(rendered, 1000.0f);
+  std::vector<SampleRange> ranges;
+
+  CHECK(extendProcessedBufferToCoverSpan(buffer, 0, span, ranges));
+
+  CHECK(buffer.getNumSamples() == span);
+  // The rendered part is untouched.
+  CHECK(buffer.getSample(0, 0) == 1000.0f);
+  CHECK(buffer.getSample(0, rendered - 1) == 1000.0f + (rendered - 1));
+  // The extension is silence, end to end.
+  for (int i = rendered; i < span; ++i)
+    CHECK(buffer.getSample(0, i) == 0.0f);
+  // The coverage property the playback renderer relies on: every read
+  // position inside the span lands inside the buffer, so its
+  // past-the-end fallback to the raw source can never fire.
+  for (int pos = 0; pos < span; ++pos)
+    CHECK(pos < buffer.getNumSamples());
+  // The extension is recorded as changed, so the preservation pass
+  // cannot refill it (see the next test).
+  CHECK(ranges.size() == 1);
+  CHECK(ranges[0].getStart() == rendered);
+  CHECK(ranges[0].getEnd() == span);
+
+  std::cout << "padding covers the full span with silence: ok\n";
+}
+
+void testPaddingHonoursTheBufferOrigin() {
+  const int origin = 10 * HOP_SIZE;
+  const int spanEnd = 50 * HOP_SIZE;
+  auto buffer = makeRamp(30 * HOP_SIZE, 1000.0f);
+  std::vector<SampleRange> ranges;
+
+  // The buffer starts 10 frames into the modification, so covering the
+  // span takes 40 frames of buffer, not 50.
+  CHECK(extendProcessedBufferToCoverSpan(buffer, origin, spanEnd, ranges));
+  CHECK(buffer.getNumSamples() == 40 * HOP_SIZE);
+  CHECK(ranges.size() == 1);
+  CHECK(ranges[0].getStart() == 30 * HOP_SIZE);
+  CHECK(ranges[0].getEnd() == 40 * HOP_SIZE);
+
+  std::cout << "padding honours the buffer origin: ok\n";
+}
+
+void testPaddingNoOpsWhenTheSpanIsAlreadyCovered() {
+  auto buffer = makeRamp(40 * HOP_SIZE, 1000.0f);
+  std::vector<SampleRange> ranges;
+
+  CHECK(!extendProcessedBufferToCoverSpan(buffer, 0, 40 * HOP_SIZE, ranges));
+  CHECK(!extendProcessedBufferToCoverSpan(buffer, 0, 20 * HOP_SIZE, ranges));
+  CHECK(!extendProcessedBufferToCoverSpan(buffer, 100, 100, ranges));
+  CHECK(buffer.getNumSamples() == 40 * HOP_SIZE);
+  CHECK(ranges.empty());
+
+  juce::AudioBuffer<float> empty;
+  CHECK(!extendProcessedBufferToCoverSpan(empty, 0, 100, ranges));
+
+  std::cout << "padding no-ops when the span is already covered: ok\n";
+}
+
+// The preservation interaction the padding depends on: the previous
+// publish was full-length (it still holds the original voice in the
+// tail). If the padded extension were not marked changed, preservation
+// would copy that tail straight back into the extension and undo the
+// fix; with it marked, the silence survives.
+void testPreserveCannotResurrectAudioIntoThePadding() {
+  const int span = 40 * HOP_SIZE;
+  const int rendered = 30 * HOP_SIZE;
+  auto previous = makeRamp(span, 0.0f); // the previous, longer publish
+
+  // With the pad range among the changed ranges (what the publish path
+  // passes), the extension stays silent.
+  auto replacement = makeRamp(rendered, 1000.0f);
+  std::vector<SampleRange> ranges;
+  ranges.emplace_back(0, rendered); // the whole fresh render is "changed"
+  CHECK(extendProcessedBufferToCoverSpan(replacement, 0, span, ranges));
+  preserveProcessedAudioOutsideRanges(replacement, SAMPLE_RATE, 0, previous,
+                                      SAMPLE_RATE, 0, ranges);
+  CHECK(replacement.getSample(0, rendered) == 0.0f);
+  CHECK(replacement.getSample(0, span - 1) == 0.0f);
+
+  // Control: the same setup without the pad range in the changed
+  // ranges resurrects the previous tail - this is why the publish path
+  // must carry the extension in the ranges it hands to preservation.
+  auto unprotected = makeRamp(rendered, 1000.0f);
+  std::vector<SampleRange> noPadRange;
+  noPadRange.emplace_back(0, rendered);
+  std::vector<SampleRange> scratch;
+  CHECK(extendProcessedBufferToCoverSpan(unprotected, 0, span, scratch));
+  preserveProcessedAudioOutsideRanges(unprotected, SAMPLE_RATE, 0, previous,
+                                      SAMPLE_RATE, 0, noPadRange);
+  CHECK(unprotected.getSample(0, rendered) ==
+        static_cast<float>(rendered));
+  CHECK(unprotected.getSample(0, span - 1) ==
+        static_cast<float>(span - 1));
+
+  std::cout << "preserve cannot resurrect audio into the padding: ok\n";
+}
+
 } // namespace
 
 int main() {
@@ -333,6 +442,10 @@ int main() {
   testAnalysisWindowOnShortSourceIsTheUnion();
   testProjectSpanShiftsByWindowOrigin();
   testAnalysisWindowRejectsEmptyUnion();
+  testPaddingCoversTheFullSpanWithSilence();
+  testPaddingHonoursTheBufferOrigin();
+  testPaddingNoOpsWhenTheSpanIsAlreadyCovered();
+  testPreserveCannotResurrectAudioIntoThePadding();
 
   std::cout << "ProjectModificationRangeTests passed\n";
   return 0;
