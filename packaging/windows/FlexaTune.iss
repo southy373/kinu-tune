@@ -91,6 +91,13 @@ Type: filesandordirs; Name: "{commoncf64}\VST3\{#ProductName}.vst3"
 ; named here), the plug-in no longer reads it, and this same install
 ; places the models at {commonappdata}\FlexaTune\models.
 Type: filesandordirs; Name: "{commonappdata}\Keinoaza\FlexaTune"
+; Batch 8: the SiFi-GAN engine is removed, so its model and stats
+; files are deleted from the current models folder on install -
+; otherwise upgraded installs would keep the dead files forever (the
+; models [Files] entries carry ignoreversion, so shipped files are
+; always overwritten, but nothing would ever remove these two).
+Type: files; Name: "{commonappdata}\FlexaTune\models\sifigan_115k_gather.onnx"
+Type: files; Name: "{commonappdata}\FlexaTune\models\sifigan_kokoro_stats.json"
 #endif
 
 [Files]
