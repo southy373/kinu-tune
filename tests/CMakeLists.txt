@@ -128,6 +128,13 @@ target_link_libraries(VariAudioInspectorTests PRIVATE pitchnet_ui)
 target_compile_features(VariAudioInspectorTests PRIVATE cxx_std_17)
 add_test(NAME VariAudioInspectorTests COMMAND VariAudioInspectorTests)
 
+# Batch 8.1 precedence fix: split is plain Alt only; the spring pen
+# owns Shift+Alt presses everywhere, including on a segment.
+add_executable(SpringPenPrecedenceTests SpringPenPrecedenceTests.cpp)
+target_link_libraries(SpringPenPrecedenceTests PRIVATE pitchnet_ui)
+target_compile_features(SpringPenPrecedenceTests PRIVATE cxx_std_17)
+add_test(NAME SpringPenPrecedenceTests COMMAND SpringPenPrecedenceTests)
+
 add_executable(AuditionOutputTests AuditionOutputTests.cpp)
 target_link_libraries(AuditionOutputTests PRIVATE pitchnet_ui)
 target_compile_features(AuditionOutputTests PRIVATE cxx_std_17)

@@ -381,11 +381,8 @@ private:
   void afterHistoryChange(bool requiresResynthesis);
   void setEditMode(EditMode mode);
   void setToolGroupEnabled(bool enabled);
-  // Batch 8.1: spring-loaded pen (Shift+Alt). Polled from the timer;
-  // syncSpringPenCarveOut keeps the piano roll's Select-mode Alt
-  // gesture carve-out in step with the spring state.
+  // Batch 8.1: spring-loaded pen (Shift+Alt). Polled from the timer.
   void pollSpringLoadedPen();
-  void syncSpringPenCarveOut();
 
   std::unique_ptr<EditorController> ownedEditorController;
   EditorController *editorController = nullptr;

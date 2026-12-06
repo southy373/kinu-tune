@@ -100,9 +100,13 @@ bool SelectHandler::mouseDown(const juce::MouseEvent &e, float worldX,
   // Check if clicking on a note
   Note *note = owner_.findNoteAt(worldX, worldY);
 
-  if (note && e.mods.isAltDown() && !e.mods.isCommandDown())
+  if (note && e.mods.isAltDown() && !e.mods.isShiftDown() &&
+      !e.mods.isCtrlDown() && !e.mods.isCommandDown())
   {
-    // VariAudio: Alt-click on a segment splits it at the pointer.
+    // VariAudio: plain Alt-click on a segment splits it at the pointer.
+    // With Shift or Ctrl also held the press is not a split (Batch 8.1
+    // precedence, user-decided: Shift+Alt is the spring-loaded pen and
+    // Ctrl+Alt is the Batch 3 draw borrow, so neither may split).
     owner_.noteSplitter->splitNoteAtX(note, worldX);
     owner_.setHoveredNote(nullptr);
     owner_.repaint();

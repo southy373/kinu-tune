@@ -2915,7 +2915,6 @@ void MainComponent::setEditMode(EditMode mode)
   {
     springPenTool.noteUserModeChange(
         isSpringPenComboHeld(juce::ModifierKeys::getCurrentModifiers()));
-    syncSpringPenCarveOut();
   }
   pianoRoll.setEditMode(mode);
   toolbar.setEditMode(mode);
@@ -2923,13 +2922,6 @@ void MainComponent::setEditMode(EditMode mode)
   // Update command states (draw mode toggle state changed)
   if (commandManager)
     commandManager->commandStatusChanged();
-}
-
-void MainComponent::syncSpringPenCarveOut()
-{
-  pianoRoll.setSpringPenFromSelect(
-      springPenTool.isEngaged() &&
-      springPenTool.getRestoreMode() == EditMode::Select);
 }
 
 void MainComponent::pollSpringLoadedPen()
@@ -2949,7 +2941,6 @@ void MainComponent::pollSpringLoadedPen()
     applyingSpringPenMode = true;
     setEditMode(*target);
     applyingSpringPenMode = false;
-    syncSpringPenCarveOut();
   }
 }
 
