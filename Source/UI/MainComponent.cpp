@@ -378,8 +378,6 @@ MainComponent::MainComponent(bool enableAudioDevice)
         settingsManager->getPitchDetectorType());
     editorController->setSynthesisEngineType(
         settingsManager->getSynthesisEngineType());
-    editorController->setPitchShiftEngine(
-        settingsManager->getPitchShiftEngine());
     editorController->setDeviceConfig(settingsManager->getDevice(),
                                       settingsManager->getGPUDeviceId());
     editorController->reloadInferenceModels(false);
@@ -1035,8 +1033,6 @@ void MainComponent::bindBackendController(EditorController *controller)
           settingsManager->getPitchDetectorType());
       editorController->setSynthesisEngineType(
           settingsManager->getSynthesisEngineType());
-      editorController->setPitchShiftEngine(
-          settingsManager->getPitchShiftEngine());
       editorController->setDeviceConfig(settingsManager->getDevice(),
                                         settingsManager->getGPUDeviceId());
       if (!editorController->isSelectedPitchDetectorLoaded())

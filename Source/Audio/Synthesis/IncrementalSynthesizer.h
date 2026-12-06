@@ -4,10 +4,6 @@
 #include "../../Models/Project.h"
 #include "../SynthesisEngineType.h"
 #include "../Vocoder.h"
-#include "PitchShiftEngine.h"
-#include "PsolaSynthesizer.h"
-#include "RubberBandSynthesizer.h"
-#include "SignalsmithStretchSynthesizer.h"
 #include <atomic>
 #include <mutex>
 #include <string>
@@ -30,11 +26,11 @@
  * route.) If its model is not loaded the render fails with the reason
  * stored - there is no other engine to render in its place.
  *
- * The DSP pitch-shift stage below (renderPitchShiftAsync and the three
- * synthesizers it dispatches to) served the Classic engine and the
- * BigVGAN scratch render until batch 7 removed both routes. It is kept
- * dormant - compiled, tested, but unreachable from any engine - until
- * a later cleanup batch removes it.
+ * The DSP pitch-shift stage (PSOLA / Rubber Band / Signalsmith) that
+ * served the Classic engine and the BigVGAN scratch render was left
+ * dormant when batch 7 removed both routes, and is deleted in 1.0.0:
+ * its only entry point had no callers, so the synthesizers, their
+ * request contract and the pitch-shift-engine preference are gone.
  */
 class IncrementalSynthesizer {
 public:
@@ -48,16 +44,6 @@ public:
   void setProject(Project *p) { project = p; }
   void setSynthesisEngine(SynthesisEngineType type) { synthesisEngine = type; }
   SynthesisEngineType getSynthesisEngine() const { return synthesisEngine; }
-
-  // Which algorithm the dormant DSP pitch-shift stage would use
-  // (batch 4). No engine route reaches that stage since batch 7, so
-  // this is retained plumbing only: the setting still loads and saves,
-  // and the stage's own tests still exercise it through here.
-  void setPitchShiftEngine(PitchShiftEngine engine)
-  {
-    pitchShiftEngine = engine;
-  }
-  PitchShiftEngine getPitchShiftEngine() const { return pitchShiftEngine; }
 
   void synthesizeRegion(ProgressCallback onProgress,
                         CompleteCallback onComplete);
@@ -91,31 +77,12 @@ private:
   /// Mirrors what applyNoteTimingToMel() does for the vocoder path.
   std::vector<double> buildSourceFrameMap(int startFrame, int endFrame) const;
 
-  /// Per-output-frame target-over-source frequency ratio for the phase
-  /// vocoder, given the already-retimed target F0 for the range.
-  std::vector<float> buildPitchRatioCurve(int startFrame, int endFrame,
-                                          const std::vector<double> &sourceFrameMap,
-                                          const std::vector<float> &targetF0) const;
-
-  // Run one request through the selected pitch-shift engine. Dormant
-  // since batch 7 (its two dispatch sites were the Classic output and
-  // the BigVGAN scratch render); kept with its synthesizers until the
-  // cleanup batch.
-  void renderPitchShiftAsync(
-      DspSynthesisRequest request,
-      std::function<void(std::vector<float>)> onComplete,
-      std::shared_ptr<std::atomic<bool>> cancelFlag);
-
   mutable std::mutex lastSynthesisErrorMutex;
   std::string lastSynthesisError;
 
   Vocoder *vocoder = nullptr;
   Project *project = nullptr;
   SynthesisEngineType synthesisEngine = SynthesisEngineType::Vocoder;
-  PitchShiftEngine pitchShiftEngine = PitchShiftEngine::Psola;
-  PsolaSynthesizer psola;
-  RubberBandSynthesizer rubberBand;
-  SignalsmithStretchSynthesizer signalsmithStretch;
 
   std::shared_ptr<std::atomic<bool>> cancelFlag;
   std::atomic<uint64_t> jobId{0};

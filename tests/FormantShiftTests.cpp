@@ -1,7 +1,6 @@
 #include "../Source/Audio/Synthesis/FormantShifter.h"
 #include "../Source/Models/Note.h"
 #include "../Source/Models/ProjectSerializer.h"
-#include "../Source/Audio/Synthesis/PsolaSynthesizer.h"
 #include "../Source/Utils/TransformParams.h"
 #include <cassert>
 #include <iostream>
@@ -80,23 +79,12 @@ int main(int argc, char** argv) {
     assert(ProjectSerializer::fromJson(restored, legacy));
     assert(restored.getNotes().front().getFormantShift() == 0);
 
-    PsolaSynthesizer::Request request;
-    request.source = source;
-    request.sourceF0 = f0;
-    request.sourceVoiced.assign(f0.size(), 1);
-    request.numOutputFrames = static_cast<int>(f0.size()) - 1;
-    request.pitchRatio.assign(request.numOutputFrames, 1.0f);
-    for (int i = 0; i < request.numOutputFrames; ++i) request.sourceFrame.push_back(i);
-    auto psola = PsolaSynthesizer::render(request);
-    assert(!psola.empty());
-    assert(formant::process(psola, {5}, f0, hop, rate));
-    assert(amplitude(psola, 1300, rate) > amplitude(psola, 1000, rate));
-
     if (argc > 1) {
+        const int numFrames = static_cast<int>(f0.size()) - 1;
         project.clearNotes();
-        Note fixture(0, request.numOutputFrames, 43.3499577f);
+        Note fixture(0, numFrames, 43.3499577f);
         fixture.setF0Values(f0);
-        fixture.setDeltaPitch(std::vector<float>(request.numOutputFrames, 0));
+        fixture.setDeltaPitch(std::vector<float>(numFrames, 0));
         fixture.setOriginalDeltaPitch(fixture.getDeltaPitch());
         project.addNote(fixture);
         project.setFormantShift(0);

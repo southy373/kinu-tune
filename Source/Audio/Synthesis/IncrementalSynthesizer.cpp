@@ -639,29 +639,6 @@ void IncrementalSynthesizer::cancel() {
     cancelFlag->store(true);
 }
 
-void IncrementalSynthesizer::renderPitchShiftAsync(
-    DspSynthesisRequest request,
-    std::function<void(std::vector<float>)> onComplete,
-    std::shared_ptr<std::atomic<bool>> cancelFlag)
-{
-  switch (pitchShiftEngine)
-  {
-    case PitchShiftEngine::RubberBand:
-      rubberBand.renderAsync(std::move(request), std::move(onComplete),
-                             std::move(cancelFlag));
-      break;
-    case PitchShiftEngine::SignalsmithStretch:
-      signalsmithStretch.renderAsync(std::move(request),
-                                     std::move(onComplete),
-                                     std::move(cancelFlag));
-      break;
-    case PitchShiftEngine::Psola:
-      psola.renderAsync(std::move(request), std::move(onComplete),
-                        std::move(cancelFlag));
-      break;
-  }
-}
-
 // ---------------------------------------------------------------------------
 // computeSynthesisRange: find voiced segments overlapping dirty range,
 // expand to include complete segments + padding.
@@ -863,40 +840,6 @@ IncrementalSynthesizer::buildSourceFrameMap(int startFrame, int endFrame) const 
   bridgeSourceFrameMapGaps(
       sourceFrameMap, computeTimingCoveredMask(*project, startFrame, endFrame));
   return sourceFrameMap;
-}
-
-std::vector<float> IncrementalSynthesizer::buildPitchRatioCurve(
-    int startFrame, int endFrame, const std::vector<double> &sourceFrameMap,
-    const std::vector<float> &targetF0) const {
-  std::vector<float> ratio;
-  if (!project || endFrame <= startFrame)
-    return ratio;
-
-  const auto &audioData = project->getAudioData();
-  const auto &sourceF0 =
-      audioData.denseF0.empty() ? audioData.f0 : audioData.denseF0;
-
-  const int numFrames = endFrame - startFrame;
-  ratio.assign(static_cast<size_t>(numFrames), 1.0f);
-  if (sourceF0.empty())
-    return ratio;
-
-  for (int frame = 0; frame < numFrames; ++frame) {
-    const size_t index = static_cast<size_t>(frame);
-    if (index >= targetF0.size() || index >= sourceFrameMap.size())
-      break;
-
-    const float target = targetF0[index];
-    const float source = interpolateF0(sourceF0, sourceFrameMap[index]);
-
-    // An unvoiced frame has no meaningful pitch to move. Those frames come
-    // from the original side of the blend anyway, so leaving the ratio at
-    // unity keeps the transform out of their way.
-    if (target > 0.0f && source > 0.0f)
-      ratio[index] = target / source;
-  }
-
-  return ratio;
 }
 
 std::string IncrementalSynthesizer::getLastSynthesisError() const {

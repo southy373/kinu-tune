@@ -33,7 +33,7 @@ on:
         default: full
         required: true
       extra_tests:
-        description: "Light mode only: extra test targets to build and run, separated by spaces or commas (e.g. PitchShiftEngineTests)"
+        description: "Light mode only: extra test targets to build and run, separated by spaces or commas (e.g. FormantShiftTests)"
         type: string
         required: false
         default: ""
