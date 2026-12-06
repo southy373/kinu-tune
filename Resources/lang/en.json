@@ -133,7 +133,6 @@
   "harmony.title": "Harmony",
   "harmony.up": "Up",
   "insert.formant": "Formant (st)",
-  "insert.note": "Realtime insert prototype (PSOLA pitch + formant)",
   "insert.pitch": "Pitch (%)",
   "inspector.correct_pitch": "Correct Pitch",
   "inspector.editor_scale": "Editor Scale",

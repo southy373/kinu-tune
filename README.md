@@ -170,7 +170,7 @@ VariAudio にあって Kinu Tune に無いもの: Option + 矩形ドラッグで
 
 - GAME モデルと PC-NSF-HiFiGAN モデルは非営利ライセンス(CC BY-NC-SA 4.0)で、配布版に含まれます。ライセンス本文・通知・ライセンス解釈の根拠資料は `licenses` フォルダーと、モデルの隣に置かれます。ノート分割は GAME、再合成は PC-NSF-HiFiGAN です
 - モデルは配布版 zip の `models` フォルダーに入っています。各ライセンスの全文と通知は zip とリポジトリの `licenses` フォルダー、[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) にあります
-- RMVPE(設定で選べるもう1つのピッチ検出)は、配布元がライセンスを示していないため、配布版には入れていません。自分で入手する権利がある場合は、`rmvpe.onnx` を `models` フォルダーに置くと使えます(Mac は `~/Library/Application Support/Keinoaza/Kinu Tune/models`。Windows はインストーラーで入れた場合 `%PROGRAMDATA%\Keinoaza\Kinu Tune\models`、zip から入れた場合 `%APPDATA%\Keinoaza\Kinu Tune\models`)
+- RMVPE(設定で選べるもう1つのピッチ検出)は、配布元がライセンスを示していないため、配布版には入れていません。自分で入手する権利がある場合は、`rmvpe.onnx` を `models` フォルダーに置くと使えます(Mac は `~/Library/Application Support/FlexaTune/models`。Windows はインストーラーで入れた場合 `%PROGRAMDATA%\FlexaTune\models`、zip から入れた場合 `%APPDATA%\FlexaTune\models`)
 
 ### 通信とテレメトリー
 
@@ -322,7 +322,7 @@ Not in Kinu Tune although VariAudio has them: Option + rubber-band zoom and Opti
 | PC-NSF-HiFiGAN | Resynthesis (default) | CC BY-NC-SA 4.0 |
 | GAME | Note segmentation | CC BY-NC-SA 4.0 |
 
-This build includes the GAME and PC-NSF-HiFiGAN model weights (CC BY-NC-SA 4.0); the licence text, the model notices and the evidence for the licensor's published position are in the `licenses` folder and are installed next to the models. Note segmentation uses GAME, and resynthesis is PC-NSF-HiFiGAN. RMVPE (the optional second pitch detector) is not included because its repository declares no license; if you have the right to use it, put `rmvpe.onnx` in the `models` folder (macOS: `~/Library/Application Support/Keinoaza/Kinu Tune/models`; Windows: `%PROGRAMDATA%\Keinoaza\Kinu Tune\models` after the installer, `%APPDATA%\Keinoaza\Kinu Tune\models` after a manual install).
+This build includes the GAME and PC-NSF-HiFiGAN model weights (CC BY-NC-SA 4.0); the licence text, the model notices and the evidence for the licensor's published position are in the `licenses` folder and are installed next to the models. Note segmentation uses GAME, and resynthesis is PC-NSF-HiFiGAN. RMVPE (the optional second pitch detector) is not included because its repository declares no license; if you have the right to use it, put `rmvpe.onnx` in the `models` folder (macOS: `~/Library/Application Support/FlexaTune/models`; Windows: `%PROGRAMDATA%\FlexaTune\models` after the installer, `%APPDATA%\FlexaTune\models` after a manual install).
 
 ### Network and telemetry
 

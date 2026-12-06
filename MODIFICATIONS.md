@@ -28,6 +28,30 @@ The full history of the changes is in the git log of this repository.
   and release without dragging) now commits as an undoable action
   like a dragged stroke, instead of leaving a pitch write with no
   undo entry.
+- **Dormant DSP pitch-shift stage removed.** The batch 4 pitch-shift
+  engines (PSOLA, Rubber Band, Signalsmith Stretch) had been
+  unreachable since batch 7 removed the Classic and BigVGAN routes -
+  their only entry point, `renderPitchShiftAsync`, had no callers.
+  The synthesizers, their shared request contract and render worker,
+  the pitch-shift-engine preference (settings key, shared preference
+  object and controller plumbing) and the engines' test suite are
+  deleted, and the Rubber Band / Signalsmith libraries are no longer
+  built or linked; their vendored trees stay in the repository as
+  provenance, like WORLD's. The RMVPE pitch detector stays: it is
+  still selectable in the settings and loads a user-supplied
+  `rmvpe.onnx`, so it is a live route, not dormant code.
+- **Ledger repair.** The Batch 5 / 5.1 / 5.2 sections below are
+  added - that line was previously recorded only in code comments
+  and commit messages - and the Batch 8.1 spring-pen description is
+  corrected to the behaviour that shipped (see that section).
+- **Cosmetics.** The dead `insert.note` language string (a leftover
+  realtime-insert prototype label mentioning PSOLA, referenced by no
+  code) is removed from the English and Japanese language files, and
+  the README's RMVPE paragraph now names the FlexaTune models
+  folders instead of the upstream product's.
+- **Version 1.0.0.** The ARA diagnostics stay enabled in release
+  builds (the batch 5.1 measure is kept by decision, not by
+  oversight).
 
 ### Batch 8.1 (ARA editor window: post-attach size re-assertion; spring-loaded pen; larger pen glyph)
 
@@ -48,10 +72,12 @@ The full history of the changes is in the git log of this repository.
   (pitch drawing) tool - toolbar state and cursor included - and
   releasing either key returns to the previously selected tool. The
   combo excludes Ctrl/Command, so the existing Ctrl+Alt draw borrow
-  and Ctrl+Alt+Shift stretch borrow are untouched. In Select mode,
-  Shift+Alt presses on a segment or the pitch-tool handles keep
-  their existing Alt gestures (split, boundary drag, rotate); the
-  spring applies to presses elsewhere and to the other tools.
+  and Ctrl+Alt+Shift stretch borrow are untouched. The spring
+  applies everywhere, including presses on a segment: the segment
+  split is plain Alt only (decided 2026-12-06), so a Shift+Alt
+  press never splits - an earlier build of this batch kept the
+  Select-mode Alt gestures on segments, and that carve-out was
+  removed before release in favour of the plain-Alt rule.
 - **Pen glyph enlarged.** The batch 8 sign-pen glyph's opaque
   bounding box was 20x20 px against 26x29-35x29 for the neighbouring
   mode buttons, so it read small. It is re-rendered at 28x28 with a
@@ -117,6 +143,98 @@ The full history of the changes is in the git log of this repository.
   notices and an evidence PDF of the OpenVPI Team's published licence
   position (`licenses/openvpi-license-evidence-2026-12-04.pdf`) next
   to the model files, in addition to the existing `licenses/` folder.
+
+### Batch 5.2 (neutral reset yields to project-wide edits; Clip-mode lead-in)
+
+- **Neutral reset yields to any project-wide edit.** The
+  synthesizer's neutral-reset machinery keyed its "a project-wide
+  edit is live" condition on the global formant shift alone, so
+  with every note dirty and neutral (the state a full undo leaves)
+  a pitch-% -only render was computed correctly and then
+  overwritten with the original audio at the commit stage. All
+  four conditions now use `Project::hasProjectWideEdit()` (pitch
+  offset / formant / pitch %), the same predicate the publish gate
+  uses; a regression test covers global pitch % after a full undo.
+- **Clip-mode timeline extends left by the host lead-in.** The
+  ruler and scroll range in Clip mode now use the Track-mode
+  expression, so the song continuing to the clip's left is visible
+  instead of the clip being glued to the window's left edge.
+  Project time, the analysis window, the publish origin and the
+  archive format are unchanged; with no display offset the start
+  stays 0.
+- **Version 0.5.2.**
+
+### Batch 5.1 (analysis window clip-only; per-project percents; publish gate; restore integrity)
+
+- **Analysis window is the clip range only.** The batch 5 margin
+  around the region union goes from 5 s to 0: a fresh analysis
+  covers exactly the union of the modification's playback regions.
+  Restored projects keep the window recorded on them; the constant
+  only feeds new analyses.
+- **Window origin held on the processor.** The display-offset
+  conversion reads a window origin recorded on the processor
+  wherever the project is established (analysis completion, archive
+  restore, install, region selection, editor bind, edit write-back),
+  fixing a ruler/playhead shift by the origin; the editor's backend
+  audition adds the origin back so it plays the selected span.
+- **Publish gate counts pitch/length percent.** The gate that
+  decides whether a render may publish learned about the batch 2
+  percent globals (factored out as `projectHasPublishableEdits`):
+  a percent-only render was previously computed and then cleared
+  at both publish paths unless a note edit or a formant move
+  opened the gate.
+- **Project is master for the APVTS globals.** Formant shift and
+  pitch offset had two masters and the APVTS value overwrote the
+  project on the next audio block (the formant fader sprang back;
+  a stray host pitch offset kept re-infecting every clip).
+  `syncApvtsGlobalsFromProject` now pushes the project values into
+  the APVTS parameters wherever they drift, and at bind moments
+  the project wins outright; a truly fresh project still adopts
+  the APVTS values as its starting point.
+- **Percent globals become per-project.** Pitch % and length %
+  lived in the shared macro parameters, so in ARA every region
+  project shared one pair of values. They are Project members now;
+  the public Project API and the serializer format are unchanged.
+- **Renders dropped by the revision guard are recovered.** A
+  render completing after its region's revision had moved used to
+  return silently, leaving the last published audio standing
+  indefinitely; the guard now re-requests a render of the current
+  project when the region still exists.
+- **Restore integrity.** Restores of destroyed modifications are
+  refused via a session-only denylist of persistent IDs (item 10).
+  Archive v5 records each source's identity (persistent ID, length,
+  content fingerprint) and a definite mismatch refuses the payload
+  (item 11); the review fixes then took the persistent ID alone
+  out of the refusal (hosts may rewrite IDs across saves) and made
+  the fingerprint comparison relative. Pre-v5 archives are
+  accepted as before.
+- **ARA diagnostics on in release builds** (item 9), so a
+  reproduction session leaves an [ARA] log that can be collected
+  afterwards. Kept on in 1.0.0 by decision.
+- **Editor window size** (item 12): the plug-in editor declares
+  its resize limits (960x600 minimum) before its first size
+  request, the default request is the raw 1200x840 without the
+  display clamp, a project's saved size is adopted at creation
+  only when it meets the minimum, and the size is written to the
+  project at save time rather than on every resize.
+- **Version 0.5.1.**
+
+### Batch 5 (ARA analysis windowed to the region union)
+
+- **ARA analysis reads a window, not the whole modification.** The
+  intake reads the union of every playback region referencing the
+  modification, widened by an internal margin (5 s at first, see
+  batch 5.1) and clamped to the source. Project time zero becomes
+  the window start; the project records the window's
+  origin/length/source rate in the archive (pre-batch-5 archives
+  read back as origin zero, the old whole-modification
+  coordinates). Every modification-space conversion goes through
+  the origin, and a project restored from its archive keeps the
+  window it was analysed with. Host-side trim extension beyond the
+  window is deliberately not implemented; out-of-window playback
+  falls back to the raw source, as before.
+- The render cancel flag is threaded into BigVGAN inference.
+- **Version 0.5.0.**
 
 ### Batch 4 (selectable pitch-shift engines, Clip-mode display fix, noct GPU variant, Keinoaza erasure)
 
