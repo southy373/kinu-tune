@@ -83,7 +83,6 @@ private:
   int editedStartFrame = -1;
   int editedEndFrame = -1;
   bool strokeActive = false;
-  bool dragMoved = false;
   // Last plotted point of the current stroke; -1 while the pointer is over
   // a gap, so no line is ever drawn across unowned frames.
   int lastStrokeFrame = -1;

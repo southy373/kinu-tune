@@ -38,7 +38,6 @@ bool PitchDrawingHandler::mouseDown(const juce::MouseEvent& e, float worldX,
 
   captureOriginalCurveIfNeeded();
   strokeActive = true;
-  dragMoved = false;
   lastStrokeFrame = -1;
   writeStrokePoint(frameFromWorldX(worldX), midiFromWorldY(worldY));
   updateAffectedNotePositions();
@@ -55,7 +54,6 @@ bool PitchDrawingHandler::mouseDrag(const juce::MouseEvent&, float worldX,
 
   writeStrokePoint(frameFromWorldX(worldX), midiFromWorldY(worldY));
   updateAffectedNotePositions();
-  dragMoved = true;
   owner_.repaint();
   return true;
 }
@@ -66,17 +64,20 @@ bool PitchDrawingHandler::mouseUp(const juce::MouseEvent&, float, float)
     return false;
   strokeActive = false;
   lastStrokeFrame = -1;
-  if (dragMoved)
-  {
-    // Light smoothing once the stroke lands, feathered at the span ends
-    // so the joins with the untouched curve stay click-free.
-    smoothStrokeSpan();
-    updateAffectedNotePositions();
-    applyPreviewToProject();
-    // Batch 3: the stroke applies immediately - no confirmation step.
-    commitDrawing();
-  }
-  dragMoved = false;
+  // 1.0.0 audit fix (c)-4: the commit used to be gated on the drag
+  // having moved, but mouseDown has already written the clicked point
+  // into the project - a click-only stroke therefore left a pitch
+  // write with no undo entry, absorbed into the next stroke's
+  // session. A click now commits exactly like a drag. The smoothing
+  // is a no-op on a one-frame span (its edge blend is zero at both
+  // ends), so drag behaviour is unchanged.
+  // Light smoothing once the stroke lands, feathered at the span ends
+  // so the joins with the untouched curve stay click-free.
+  smoothStrokeSpan();
+  updateAffectedNotePositions();
+  applyPreviewToProject();
+  // Batch 3: the stroke applies immediately - no confirmation step.
+  commitDrawing();
   owner_.repaint();
   return true;
 }
@@ -262,7 +263,6 @@ void PitchDrawingHandler::clearState(bool restoreNoteStates)
   editedStartFrame = -1;
   editedEndFrame = -1;
   strokeActive = false;
-  dragMoved = false;
   lastStrokeFrame = -1;
   pointerOverPitchRegion = false;
   previewDirtyStart = -1;

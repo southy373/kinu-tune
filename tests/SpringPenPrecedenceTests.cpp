@@ -153,6 +153,26 @@ int main()
         CHECK(f.history.canUndo());              // the pen committed a stroke
     }
 
+    // --- A draw-tool CLICK (no drag) commits like a drag ----------------
+    // 1.0.0 audit fix (c)-4: mouseDown already writes the clicked point
+    // into the project (and re-centres the note), but the commit was
+    // gated on dragMoved, so a click left a pitch write with no undo
+    // entry, absorbed into the next stroke's session. A click now
+    // commits on release, exactly like a dragged stroke.
+    {
+        Fixture f;
+        f.roll.setEditMode(EditMode::PitchDrawing);
+        // One semitone above the first segment's centre, at frame 50.
+        const juce::Point<float> onNote(f.xAt(50), f.yAt(61.3f));
+        f.roll.mouseDown(event(f.roll, onNote, left, 1));
+        f.roll.mouseUp(event(f.roll, onNote, left, 1));
+        CHECK(f.history.canUndo()); // the click became an undoable action
+        CHECK(!f.project.getNotes()[0].isNeutralForOriginalWaveform());
+        f.history.undo();
+        CHECK(f.project.getNotes()[0].isNeutralForOriginalWaveform());
+        CHECK(f.history.canRedo());
+    }
+
     std::cout << "Spring pen precedence tests passed\n";
     return 0;
 }
