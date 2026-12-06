@@ -15,6 +15,20 @@ The full history of the changes is in the git log of this repository.
 
 ## Summary of changes
 
+### 1.0.0 (cleanup and audit fixes)
+
+- **Upstream-audit fixes.** Three small defects found by the
+  pre-1.0.0 upstream pitch-diff audit are fixed. A segment-boundary
+  undo/redo now clamps its F0 dirty range to the output frame count,
+  as the length-% scaling already did - at length % above 100 a
+  boundary move in the stretched tail could leave the tail's F0
+  clean, so it kept its stale render. The past-grid F0 extrapolation
+  now skips deleted segments instead of borrowing their analysed
+  pitch for frames past the analysis grid. A draw-tool click (press
+  and release without dragging) now commits as an undoable action
+  like a dragged stroke, instead of leaving a pitch write with no
+  undo entry.
+
 ### Batch 8.1 (ARA editor window: post-attach size re-assertion; spring-loaded pen; larger pen glyph)
 
 - **ARA editor window size (follow-up to batch 8).** The batch 8
