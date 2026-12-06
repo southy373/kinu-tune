@@ -92,7 +92,11 @@ inline void applyNoteBoundaryStates(
     PitchCurveProcessor::rebuildBaseFromNotes(project);
     if (dirtyStart <= dirtyEnd)
     {
-        const int frameCount = project.getAudioData().getNumFrames();
+        // 1.0.0 audit fix (c)-2: clamp against the OUTPUT frame count,
+        // as scaleNotesForLengthPercent does - the analysis count left
+        // a boundary undo/redo in a stretched tail (length % > 100)
+        // with its F0 range clean, so the tail kept its stale render.
+        const int frameCount = project.getOutputFrameCount();
         project.setF0DirtyRange(std::max(0, dirtyStart - 24),
                                 std::min(frameCount, dirtyEnd + 24));
     }

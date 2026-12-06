@@ -1,6 +1,7 @@
 #include "../Source/Models/Project.h"
 #include "../Source/Models/ProjectSerializer.h"
 #include "../Source/Undo/LengthPercentAction.h"
+#include "../Source/Undo/SegmentBoundaryAction.h"
 #include "../Source/Undo/TimingAction.h"
 #include "TestAssert.h"
 
@@ -273,6 +274,42 @@ int main()
         // ...and past it the covering note (midi 64) keeps sounding.
         CHECK(nearF(f0[50], 329.63f, 1.0f));
         CHECK(nearF(f0[109], 329.63f, 1.0f));
+    }
+
+    // 1.0.0 audit fix (c)-2: a segment-boundary undo/redo clamps its
+    // F0 dirty range to the OUTPUT frame count, like
+    // scaleNotesForLengthPercent itself. With the analysis count, a
+    // boundary move in the stretched tail (length % > 100) left the
+    // tail's F0 clean, so it kept its stale render.
+    {
+        Project project;
+        fillProject(project);
+        project.scaleNotesForLengthPercent(200.0f);
+        CHECK(project.getOutputFrameCount() == 1200);
+        project.clearAllDirty();
+        CHECK(!project.hasF0DirtyRange());
+
+        auto &note = project.getNotes()[2];
+        const auto before = NoteBoundaryState::capture(note);
+        auto after = before;
+        after.endFrame = before.endFrame + 60;
+        after.srcEndFrame = before.srcEndFrame + 30;
+        SegmentBoundaryAction action(project, {before}, {after});
+
+        action.redo();
+        CHECK(project.hasF0DirtyRange());
+        auto range = project.getF0DirtyRange();
+        // The moved edge sits past the 600 analysis frames; the dirty
+        // end (edge + 24 pad) must follow it there instead of stopping
+        // at 600, and must stay inside the output grid.
+        CHECK(range.second > 600);
+        CHECK(range.second <= project.getOutputFrameCount());
+
+        action.undo();
+        CHECK(project.hasF0DirtyRange());
+        range = project.getF0DirtyRange();
+        CHECK(range.second > 600);
+        CHECK(range.second <= project.getOutputFrameCount());
     }
 
     std::cout << "Global percent tests passed\n";
