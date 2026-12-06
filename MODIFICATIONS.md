@@ -15,6 +15,34 @@ The full history of the changes is in the git log of this repository.
 
 ## Summary of changes
 
+### Batch 8.1 (ARA editor window: post-attach size re-assertion; spring-loaded pen; larger pen glyph)
+
+- **ARA editor window size (follow-up to batch 8).** The batch 8
+  default (1280x840) was requested at creation, but Nuendo does not
+  adopt creation-time requests for the ARA editor - it delivers its
+  own frame afterwards (the 0.7.0 log shows 710x690) - and the
+  plug-in then memorised the imposed frame and re-asserted it. Three
+  fixes: an editor that adopted no saved size re-asserts the default
+  once after it is shown (one shot per editor instance); a project
+  bind with no saved size now asserts the default instead of doing
+  nothing; and the in-memory last editor size is held to the same
+  960x600 minimum gate as saved project sizes, so a host-imposed
+  below-minimum frame is never re-asserted by the plug-in itself.
+  Whether Nuendo honours the post-attach request is only testable on
+  a real machine; if it does not, the size is the host's decision.
+- **Spring-loaded pen tool.** Holding Shift+Alt borrows the pen
+  (pitch drawing) tool - toolbar state and cursor included - and
+  releasing either key returns to the previously selected tool. The
+  combo excludes Ctrl/Command, so the existing Ctrl+Alt draw borrow
+  and Ctrl+Alt+Shift stretch borrow are untouched. In Select mode,
+  Shift+Alt presses on a segment or the pitch-tool handles keep
+  their existing Alt gestures (split, boundary drag, rotate); the
+  spring applies to presses elsewhere and to the other tools.
+- **Pen glyph enlarged.** The batch 8 sign-pen glyph's opaque
+  bounding box was 20x20 px against 26x29-35x29 for the neighbouring
+  mode buttons, so it read small. It is re-rendered at 28x28 with a
+  thicker stroke in the same sprite format.
+
 ### Batch 8 (SiFi-GAN engine removed; length-shortening tail fixed; larger default window)
 
 - **SiFi-GAN engine removed.** The project's own trained model did
