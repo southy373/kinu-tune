@@ -312,6 +312,49 @@ int main()
         CHECK(range.second <= project.getOutputFrameCount());
     }
 
+    // 1.0.0 audit fix (c)-3: past the dense grid, a DELETED segment
+    // must not supply the extrapolated F0. The cursor skips it like
+    // the rest of Project does (isRestOrDeleted), so frames only it
+    // covered stay silent; a live note past it still sounds.
+    {
+        Project project;
+        auto &audio = project.getAudioData();
+        audio.sampleRate = 44100;
+        audio.melSpectrogram.assign(600, std::vector<float>(1, 0.0f));
+        audio.f0.assign(600, 261.6f);
+        audio.basePitch.assign(600, 60.0f);
+        audio.deltaPitch.assign(600, 0.0f);
+        audio.voicedMask.assign(600, true);
+        const int spans[4][2] = {{0, 100}, {100, 200}, {250, 400}, {400, 600}};
+        const float midis[4] = {60.3f, 61.8f, 64.0f, 67.0f};
+        for (int i = 0; i < 4; ++i)
+        {
+            Note note(spans[i][0], spans[i][1], midis[i]);
+            note.setSrcStartFrame(spans[i][0]);
+            note.setSrcEndFrame(spans[i][1]);
+            note.setOriginalMidiNote(midis[i]);
+            note.setDeltaPitch(
+                std::vector<float>(static_cast<size_t>(spans[i][1] - spans[i][0]),
+                                   0.0f));
+            note.setOriginalDeltaPitch(note.getDeltaPitch());
+            project.addNote(note);
+        }
+
+        project.scaleNotesForLengthPercent(200.0f);
+        // Spans are now 0-200, 200-400, 500-800, 800-1200.
+        project.getNotes()[2].setDeleted(true);
+
+        const auto f0 = project.getAdjustedF0ForRange(590, 900);
+        CHECK(f0.size() == 310);
+        // Frame 595 is still inside the dense grid: analysis curve.
+        CHECK(f0[5] > 0.0f);
+        // Frame 640 is past the grid and covered only by the deleted
+        // segment (midi 64): it must stay silent, not sound at 329.6.
+        CHECK(f0[50] == 0.0f);
+        // Frame 810 is covered by the live midi-67 segment.
+        CHECK(nearF(f0[220], 392.0f, 1.0f));
+    }
+
     std::cout << "Global percent tests passed\n";
     return 0;
 }

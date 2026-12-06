@@ -310,9 +310,13 @@ std::vector<float> Project::getAdjustedF0ForRange(int startFrame, int endFrame) 
         // Past the dense grid the curve has no data by definition; the
         // covering note's adjusted pitch, flat, is the honest
         // approximation (the source audio for these frames still comes
-        // from the note's own tail via the timing map).
+        // from the note's own tail via the timing map). Deleted
+        // segments are skipped too (isRestOrDeleted, as everywhere
+        // else in this file): a deleted segment is outside editing
+        // entirely and must not lend its pitch to the tail (1.0.0
+        // audit fix (c)-3).
         while (noteCursor < notes.size() &&
-               (notes[noteCursor].isRest() ||
+               (notes[noteCursor].isRestOrDeleted() ||
                 notes[noteCursor].getEndFrame() <= globalIdx))
             ++noteCursor;
         if (noteCursor < notes.size() &&
