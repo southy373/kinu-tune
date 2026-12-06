@@ -2173,6 +2173,29 @@ void PianoRollComponent::mouseDown(const juce::MouseEvent &e)
     }
   }
 
+  // Batch 8.1: while the spring-loaded pen (Shift+Alt) is borrowed
+  // from Select mode, a press on a segment or on the pitch-tool
+  // handles still belongs to Select's Alt gestures - Alt-click split,
+  // Alt edge boundary drag and the tool controller's Alt rotate none
+  // of which exclude Shift, so they are exactly what Shift+Alt does
+  // on those targets today and must not be silently overridden. The
+  // Select handler owns the gesture to mouseUp via
+  // modifierToolHandler_, like the Batch 3 modifier borrow above;
+  // presses anywhere else go to the pen.
+  if (springPenFromSelect_ && e.mods.isLeftButtonDown() &&
+      isCanvasPoint(e) && e.mods.isShiftDown() && e.mods.isAltDown() &&
+      !e.mods.isCtrlDown() && !e.mods.isCommandDown() &&
+      selectHandler_ != nullptr &&
+      (findNoteAt(adjustedX, adjustedY) != nullptr ||
+       (pitchToolHandles &&
+        pitchToolHandles->hitTest(adjustedX, adjustedY) >= 0)))
+  {
+    modifierToolHandler_ = selectHandler_.get();
+    selectHandler_->mouseDown(e, adjustedX, adjustedY);
+    updatePreviewButtonBounds();
+    return;
+  }
+
   // Delegate to current mode handler
   if (currentHandler_)
   {

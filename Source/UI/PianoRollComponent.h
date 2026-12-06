@@ -253,6 +253,11 @@ public:
   // Edit mode
   void setEditMode(EditMode mode);
   EditMode getEditMode() const { return editMode; }
+  // Batch 8.1: true while the spring-loaded pen (Shift+Alt) is
+  // borrowed from Select mode. Shift+Alt presses on a segment or the
+  // pitch-tool handles then still belong to Select's Alt gestures
+  // (see mouseDown); presses elsewhere draw with the pen.
+  void setSpringPenFromSelect(bool active) { springPenFromSelect_ = active; }
 
   // Cancel any transient pitch edit before undo/redo changes project history.
   void cancelPitchDrawingPreview();
@@ -664,6 +669,9 @@ private:
   // drawing, Ctrl+Alt+Shift = stretch) in Select mode. Set on mouseDown,
   // owns the drag, cleared on mouseUp.
   InteractionHandler *modifierToolHandler_ = nullptr;
+  // Batch 8.1: the spring-loaded pen is borrowed from Select mode
+  // (set by MainComponent, which owns the spring state).
+  bool springPenFromSelect_ = false;
   bool shiftCtrlSeekActive = false;
   MainViewRegionPreviewList regionPreviews;
   bool trackViewMode = false;

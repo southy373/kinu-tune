@@ -19,6 +19,7 @@
 #include "../Utils/SHA256Utils.h"
 #include "../Utils/UI/EditorSizePolicy.h"
 #include "../Utils/UI/WindowSizing.h"
+#include "SpringLoadedPen.h"
 #include "BinaryData.h"
 #include <algorithm>
 #include <array>
@@ -1387,6 +1388,7 @@ void MainComponent::mouseDoubleClick(const juce::MouseEvent &e)
 
 void MainComponent::timerCallback()
 {
+  pollSpringLoadedPen();
   dispatchPendingDragAudition();
 
   // Handle throttled cursor updates (30Hz max)
@@ -2891,14 +2893,64 @@ void MainComponent::afterHistoryChange(bool requiresResynthesis)
     commandManager->commandStatusChanged();
 }
 
+namespace
+{
+// Batch 8.1: the spring-loaded pen combo - Shift+Alt with neither
+// Ctrl nor Command, so the Batch 3 Ctrl+Alt draw borrow and
+// Ctrl+Alt+Shift stretch borrow (and the Shift+Ctrl seek) are never
+// claimed by the spring.
+bool isSpringPenComboHeld(const juce::ModifierKeys &mods)
+{
+  return mods.isShiftDown() && mods.isAltDown() && !mods.isCtrlDown() &&
+         !mods.isCommandDown();
+}
+} // namespace
+
 void MainComponent::setEditMode(EditMode mode)
 {
+  // Batch 8.1: a mode change that did not come from the spring-loaded
+  // pen itself is a user tool pick; if the spring was engaged it ends
+  // here (the picked tool stands, the key release restores nothing).
+  if (!applyingSpringPenMode)
+  {
+    springPenTool.noteUserModeChange(
+        isSpringPenComboHeld(juce::ModifierKeys::getCurrentModifiers()));
+    syncSpringPenCarveOut();
+  }
   pianoRoll.setEditMode(mode);
   toolbar.setEditMode(mode);
 
   // Update command states (draw mode toggle state changed)
   if (commandManager)
     commandManager->commandStatusChanged();
+}
+
+void MainComponent::syncSpringPenCarveOut()
+{
+  pianoRoll.setSpringPenFromSelect(
+      springPenTool.isEngaged() &&
+      springPenTool.getRestoreMode() == EditMode::Select);
+}
+
+void MainComponent::pollSpringLoadedPen()
+{
+  // Polled from the 60 Hz timer with the global modifier state, so
+  // the spring tracks Shift+Alt during mouse movement over any part
+  // of the editor - not only on key events delivered to a focused
+  // component. While the tool group is disabled the combo reads as
+  // released, which also reverts a spring engaged before the group
+  // was disabled.
+  const auto mods = juce::ModifierKeys::getCurrentModifiers();
+  const bool comboHeld = toolGroupEnabled && isSpringPenComboHeld(mods);
+  if (auto target = springPenTool.update(comboHeld,
+                                         mods.isAnyMouseButtonDown(),
+                                         pianoRoll.getEditMode()))
+  {
+    applyingSpringPenMode = true;
+    setEditMode(*target);
+    applyingSpringPenMode = false;
+    syncSpringPenCarveOut();
+  }
 }
 
 void MainComponent::setToolGroupEnabled(bool enabled)

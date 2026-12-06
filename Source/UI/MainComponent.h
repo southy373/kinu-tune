@@ -18,6 +18,7 @@
 #include "TrackListPanel.h"
 #include "PianoRollComponent.h"
 #include "PianoRollWorkspaceView.h"
+#include "SpringLoadedPen.h"
 #include "VariAudioInspector.h"
 #include "SettingsOverlay.h"
 #include "ToolbarComponent.h"
@@ -380,6 +381,11 @@ private:
   void afterHistoryChange(bool requiresResynthesis);
   void setEditMode(EditMode mode);
   void setToolGroupEnabled(bool enabled);
+  // Batch 8.1: spring-loaded pen (Shift+Alt). Polled from the timer;
+  // syncSpringPenCarveOut keeps the piano roll's Select-mode Alt
+  // gesture carve-out in step with the spring state.
+  void pollSpringLoadedPen();
+  void syncSpringPenCarveOut();
 
   std::unique_ptr<EditorController> ownedEditorController;
   EditorController *editorController = nullptr;
@@ -457,6 +463,11 @@ private:
   // saved window size only once per project bind (before its editor
   // is first shown); content restores re-arm this flag.
   bool presentationSizeAsserted = false;
+  // Batch 8.1: spring-loaded pen state machine, and the re-entrancy
+  // guard that tells setEditMode a mode change came from the spring
+  // itself rather than from a user tool pick.
+  SpringLoadedPenTool springPenTool;
+  bool applyingSpringPenMode = false;
   bool liveRecordingActive = false;
   bool pianoKeyAuditionActive = false;
   bool pianoKeyAuditionWasPlaying = false;
